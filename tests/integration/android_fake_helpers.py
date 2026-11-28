@@ -17,6 +17,7 @@ def install_fake_android(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
     sdk_bin.mkdir()
     state = tmp_path / "android-state"
     state.mkdir()
+    (state / "calls.lock").write_bytes(b"\0")
     for name in ("adb", "emulator"):
         if os.name == "nt":
             shim = sdk_bin / f"{name}.bat"
