@@ -56,7 +56,7 @@
   "project_id": 12315,
   "analysis_command_failing_tests": {
     "tools\\run_integration_tests.bat": [
-      "tests/integration/test_live_detached_android.py::test_android_cold_start_commands_reset_and_stop"
+      "tests/integration/test_live_detached.py::test_detached_session_failed_start_leaves_no_process_or_file"
     ]
   }
 }
