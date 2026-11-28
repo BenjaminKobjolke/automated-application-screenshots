@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,10 +14,9 @@ from .live_app_link import LiveAppLink
 from .live_config import LiveSettings, LiveTarget, device_id
 from .live_gesture import GestureRequest, build_gesture_payload
 from .live_input import InputKind, InputRequest, build_input_payload
+from .live_session_capture import capture_session_shot
 from .live_session_workflows import (
-    capture_shot,
     prepare_device,
-    recover_named_android_shot,
     relaunch_session,
     reload_session,
     track_app_package,
@@ -26,9 +24,7 @@ from .live_session_workflows import (
 )
 from .live_system_window import SystemWindow
 from .live_types import (
-    LiveConnectionLost,
     LiveError,
-    LiveFlutterExited,
     ReloadOutcome,
     ReloadResult,
     ShotOrientation,
@@ -104,7 +100,9 @@ class LiveSession:
     def screens(self) -> tuple[ScreenInfo, ...]:
         """Ask the app for its registered screens."""
         self._require_started()
-        event = self.app_link.request({"command": "list_screens"}, "screens", _COMMAND_TIMEOUT)
+        event = self.app_link.request(
+            {"command": "list_screens"}, "screens", _COMMAND_TIMEOUT
+        )
         return event.screens or ()
 
     def device_state(self) -> str | None:
@@ -147,32 +145,7 @@ class LiveSession:
 
     def shot(self, request: ShotRequest) -> Path:
         """Capture a named screen or the current app state and save its PNG."""
-        self._require_started()
-        if (
-            request.orientation is not None
-            and self.settings.target is not LiveTarget.ANDROID_EMULATOR
-        ):
-            raise LiveError("orientation requires the android_emulator target")
-
-        try:
-            rotation = nullcontext()
-            if request.orientation is not None:
-                assert self.emulator is not None
-                rotation = self.emulator.rotation().locked(
-                    request.orientation is ShotOrientation.LANDSCAPE,
-                    _COMMAND_TIMEOUT,
-                )
-            with rotation:
-                if self._system_window_in_front():
-                    assert self._system_window is not None
-                    return self._system_window.shot(request)
-                return capture_shot(self.app_link, request, _COMMAND_TIMEOUT)
-        except (LiveConnectionLost, LiveFlutterExited) as error:
-            if request.screen is None or self.settings.target is not LiveTarget.ANDROID_EMULATOR:
-                raise
-            return recover_named_android_shot(self, request, error, _COMMAND_TIMEOUT)
-        except TimeoutError as error:
-            raise LiveError(str(error)) from error
+        return capture_session_shot(self, request, _COMMAND_TIMEOUT)
 
     def stop(self) -> None:
         """Close the connection and stop only processes owned by this session."""

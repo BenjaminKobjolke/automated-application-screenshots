@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass
-from enum import Enum
 from time import monotonic
 from typing import TextIO
 
 from .app_logger import AppLogger
 from .live_app_link import _now
 from .live_cli_codec import _input_response, _screen_json, _shot_request
+from .live_cli_types import LiveCommand, LiveReply
 from .live_gesture import parse_gesture_request
 from .live_input import InputKind, parse_input_request
 from .live_session import (
@@ -19,31 +18,6 @@ from .live_session import (
     LiveSession,
     ReloadOutcome,
 )
-
-
-class LiveCommand(str, Enum):
-    """Commands accepted from the live-mode caller."""
-
-    START = "start"
-    RELOAD = "reload"
-    SCREENS = "screens"
-    SHOT = "shot"
-    GESTURE = "gesture"
-    READ_TEXT = InputKind.READ_TEXT.value
-    TAP_TEXT = InputKind.TAP_TEXT.value
-    TAP_KEY = InputKind.TAP_KEY.value
-    TYPE_TEXT = InputKind.TYPE_TEXT.value
-    PRESS_KEY = InputKind.PRESS_KEY.value
-    RESET = "reset"
-    STOP = "stop"
-
-
-@dataclass(frozen=True)
-class LiveReply:
-    """One response and whether the command loop should continue."""
-
-    response: dict[str, object]
-    keep_going: bool
 
 
 class LiveCLI:
