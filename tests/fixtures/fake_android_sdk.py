@@ -99,8 +99,8 @@ def _emulator(args: list[str]) -> int:
     )
     serial = f"emulator-{serial_number}"
     running = _running() / serial
-    running.write_text(avd, encoding="utf-8")
     _log(f"start {avd} {serial}")
+    running.write_text(avd, encoding="utf-8")
     while running.exists():
         time.sleep(0.1)
     return 0
