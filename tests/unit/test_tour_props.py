@@ -65,12 +65,13 @@ def loaded(tmp_path, monkeypatch):
     for name in ("tour-a", "tour-b"):
         # Language-less and per-language takes both, so a German tour has
         # German clips to join.
-        for folder in (tmp_path / "media" / "demos" / name, ) + (
+        for folder in (
+            tmp_path / "media" / "demos" / name,
             tmp_path / "media" / "demos" / name / "de",
         ):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "demo.mp4").write_bytes(b"mp4")
-    monkeypatch.setattr(tour, "_clip_seconds", lambda path: 6.5)
+        monkeypatch.setattr(tour, "_clip_seconds", lambda _path: 6.5)
     return settings
 
 
@@ -129,7 +130,7 @@ def test_subtitles_become_frame_ranges_inside_their_chapter(loaded):
 
 def test_a_subtitle_past_the_end_of_its_clip_is_an_error(loaded, monkeypatch):
     # A shorter retake must not make a subtitle vanish without a word.
-    monkeypatch.setattr(tour, "_clip_seconds", lambda path: 3.0)
+    monkeypatch.setattr(tour, "_clip_seconds", lambda _path: 3.0)
     with pytest.raises(RuntimeError, match=r"tour-a.*'Sort'"):
         props_of(loaded)
 
@@ -154,8 +155,8 @@ def test_per_language_output_needs_a_placeholder(loaded):
 
 
 def test_missing_node_is_an_actionable_error(monkeypatch):
-    monkeypatch.setattr(remotion.shutil, "which", lambda name: None)
-    with pytest.raises(RuntimeError, match="needs Node.js"):
+    monkeypatch.setattr(remotion.shutil, "which", lambda _name: None)
+    with pytest.raises(RuntimeError, match=r"needs Node.js"):
         remotion.npx()
 
 
@@ -174,7 +175,7 @@ def test_bitrate_has_a_floor():
 
 def test_transcode_uses_a_bitrate_when_given_one(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(ffmpeg, "run", lambda args, cwd=None: calls.append(args))
+    monkeypatch.setattr(ffmpeg, "run", lambda args, **_kwargs: calls.append(args))
     video.transcode_mp4(tmp_path / "in.mp4", {"bitrate": 800_000}, tmp_path / "out.mp4")
     args = calls[0]
     assert args[args.index("-b:v") + 1] == "800000"
@@ -187,7 +188,7 @@ def test_transcode_uses_a_bitrate_when_given_one(tmp_path, monkeypatch):
 
 def test_transcode_falls_back_to_crf(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(ffmpeg, "run", lambda args, cwd=None: calls.append(args))
+    monkeypatch.setattr(ffmpeg, "run", lambda args, **_kwargs: calls.append(args))
     video.transcode_mp4(tmp_path / "in.mp4", {"crf": 26, "width": 960}, tmp_path / "out.mp4")
     args = calls[0]
     assert args[args.index("-crf") + 1] == "26"

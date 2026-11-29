@@ -89,9 +89,10 @@ def test_locked_restores_settings_when_body_raises(monkeypatch):
     ]
     rotation = EmulatorRotation(runner, "adb", "emulator-5554")
 
-    with pytest.raises(RuntimeError, match="body failed"):
-        with rotation.locked(landscape=True, timeout=1):
-            raise RuntimeError("body failed")
+    with pytest.raises(RuntimeError, match="body failed"), rotation.locked(
+        landscape=True, timeout=1
+    ):
+        raise RuntimeError("body failed")
 
     assert runner.run.call_args_list[7].args[0][-1] == "1"
     assert runner.run.call_args_list[8].args[0][-1] == "0"
@@ -115,9 +116,10 @@ def test_locked_times_out_when_requested_rotation_never_appears(monkeypatch):
     runner.run.side_effect = run
     rotation = EmulatorRotation(runner, "adb", "emulator-5554")
 
-    with pytest.raises(TimeoutError, match="emulator-5554.*landscape"):
-        with rotation.locked(landscape=True, timeout=0.01):
-            pass
+    with pytest.raises(TimeoutError, match=r"emulator-5554.*landscape"), rotation.locked(
+        landscape=True, timeout=0.01
+    ):
+        pass
 
 
 def test_parse_helpers_reject_missing_values():

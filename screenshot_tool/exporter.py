@@ -1,5 +1,6 @@
 """Export recorded window frames as animated GIF and MP4."""
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +18,8 @@ def frame_durations_ms(timestamps: list[float]) -> list[int]:
     """
     if len(timestamps) <= 1:
         return [_SINGLE_FRAME_MS] * len(timestamps)
-    deltas = [max(_MIN_FRAME_MS, round((b - a) * 1000)) for a, b in zip(timestamps, timestamps[1:])]
-    return deltas + [deltas[-1]]
+    deltas = [max(_MIN_FRAME_MS, round((b - a) * 1000)) for a, b in pairwise(timestamps)]
+    return [*deltas, deltas[-1]]
 
 
 def export_gif(frames: list[Image.Image], timestamps: list[float], path: Path) -> None:

@@ -25,5 +25,5 @@ def test_configure_replaces_existing_handler_stream():
             if handler not in original_handlers:
                 logger.removeHandler(handler)
                 handler.close()
-        for handler, stream in zip(original_handlers, original_streams):
+        for handler, stream in zip(original_handlers, original_streams, strict=True):
             handler.setStream(stream)

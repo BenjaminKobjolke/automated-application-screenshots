@@ -1,5 +1,7 @@
 """Tests for compose fit ladders and size predictions."""
 
+from itertools import pairwise
+
 import pytest
 
 from screenshot_tool.compose import fit_ladder
@@ -18,7 +20,7 @@ def test_width_ladder_is_generated_and_floors():
     ladder = fit_ladder.ladder_for("width", 800)
     assert ladder[0] == 640
     assert ladder[-1] == fit_ladder.MIN_WIDTH
-    assert all(b < a for a, b in zip(ladder, ladder[1:]))
+    assert all(b < a for a, b in pairwise(ladder))
 
 
 def test_a_knob_at_the_bottom_has_no_ladder_left():

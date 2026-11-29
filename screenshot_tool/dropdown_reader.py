@@ -45,9 +45,8 @@ class DropdownReader:
             The selected language display name (e.g., "Deutsch"), or None if not found
         """
         try:
-            if not self._window:
-                if not self.connect():
-                    return None
+            if not self._window and not self.connect():
+                return None
 
             # Find the ComboBox control
             # In Windows Forms, ComboBox is typically identified by its control type

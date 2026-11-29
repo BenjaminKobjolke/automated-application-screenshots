@@ -34,7 +34,7 @@ def test_run_expands_demos_by_language(tmp_path, monkeypatch):
     monkeypatch.setattr(
         DemoCLI,
         "_run_demo",
-        lambda self, demo, language=None: calls.append((demo.id, language)) or True,
+        lambda _self, demo, language=None: calls.append((demo.id, language)) or True,
     )
     assert DemoCLI().run("all") == 0
     assert calls == [(1, "en"), (1, "de"), (2, None)]
@@ -46,7 +46,7 @@ def test_run_single_demo_covers_all_its_languages(tmp_path, monkeypatch):
     monkeypatch.setattr(
         DemoCLI,
         "_run_demo",
-        lambda self, demo, language=None: calls.append((demo.id, language)) or True,
+        lambda _self, demo, language=None: calls.append((demo.id, language)) or True,
     )
     assert DemoCLI().run("1") == 0
     assert calls == [(1, "en"), (1, "de")]
@@ -68,7 +68,7 @@ def test_demo_dispatch_runs_inside_configured_fancyzones_pause(tmp_path, monkeyp
     monkeypatch.setattr(
         demo_cli_module,
         "run_all",
-        lambda demos, run_demo: events.append(("dispatch",)) or 0,
+        lambda *_args, **_kwargs: events.append(("dispatch",)) or 0,
     )
 
     assert DemoCLI().run("all") == 0
@@ -80,7 +80,7 @@ def test_pause_exits_when_demo_raises(tmp_path, monkeypatch):
     pause = MagicMock()
     monkeypatch.setattr(demo_cli_module.fancyzones, "paused", pause)
 
-    def fail(*args):
+    def fail(*_args, **_kwargs):
         raise RuntimeError("demo failed")
 
     monkeypatch.setattr(DemoCLI, "_run_demo", fail)
@@ -129,7 +129,7 @@ def test_run_demo_fails_before_launch_when_texts_file_missing(tmp_path, monkeypa
     path.write_text(json.dumps(data), encoding="utf-8")
     config.load_config(path)
 
-    def _no_launch(*args, **kwargs):
+    def _no_launch(*_args, **_kwargs):
         raise AssertionError("app must not be launched when the texts file is missing")
 
     monkeypatch.setattr(demo_cli_module.subprocess, "Popen", _no_launch)

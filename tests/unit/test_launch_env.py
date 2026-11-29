@@ -56,7 +56,7 @@ def test_launch_env_expands_placeholders(monkeypatch, tmp_path):
     assert env["APP_PROFILE"] == f"{tmp_path}/demo-3-tour-a"
 
 
-def test_launch_env_expands_the_language(tmp_path):
+def test_launch_env_expands_the_language():
     launch = LaunchSettings(command=("x",), cwd=None, env=(("APP_LANG", "{lang}"),))
     env = demo_launch.child_env(launch, DEMO, "de")
     assert env is not None
@@ -81,7 +81,7 @@ def test_minimize_all_can_be_turned_off(tmp_path):
 
 def test_launch_env_must_be_an_object(tmp_path):
     data = {**BASE, "launch": {**BASE["launch"], "env": ["NAME=value"]}}
-    with pytest.raises(SystemExit, match="launch.env must be an object"):
+    with pytest.raises(SystemExit, match=r"launch.env must be an object"):
         load(tmp_path, data)
 
 
@@ -127,7 +127,7 @@ def test_verify_fails_when_the_text_is_absent(tmp_path, caplog):
     assert "Verify failed" in caplog.text
 
 
-def test_no_checks_is_a_pass(tmp_path):
+def test_no_checks_is_a_pass():
     assert demo_cli._run_verify(DemoSpec(id=1, name="d"), None) is True
 
 

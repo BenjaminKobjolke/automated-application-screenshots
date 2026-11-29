@@ -1,6 +1,7 @@
 """Focused tests for Flutter daemon parsing and command construction."""
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -53,7 +54,7 @@ def test_encode_request_wraps_object_in_array():
 
 def test_run_command_derives_host_and_resolves_flutter_prefix(monkeypatch):
     daemon = FlutterDaemon(settings())
-    monkeypatch.setattr("screenshot_tool.flutter_daemon.shutil.which", lambda name: "/tools/fvm")
+    monkeypatch.setattr("screenshot_tool.flutter_daemon.shutil.which", lambda _name: "/tools/fvm")
 
     command = daemon.build_command("emulator-5556")
 
@@ -85,7 +86,7 @@ def test_windows_run_command_uses_windows_host():
 
 def test_start_inherits_callers_environment(monkeypatch):
     calls = []
-    process = MagicMock()
+    process = MagicMock(spec=subprocess.Popen)
     process.poll.return_value = None
     monkeypatch.setattr(
         "screenshot_tool.flutter_daemon.subprocess.Popen",
@@ -103,13 +104,15 @@ def test_start_inherits_callers_environment(monkeypatch):
 
 def test_restart_requires_explicit_zero_result_code(monkeypatch):
     daemon = FlutterDaemon(settings())
-    daemon._process = MagicMock()
+    daemon._process = MagicMock(spec=subprocess.Popen)
     daemon._process.poll.return_value = None
     daemon._app_id = "app"
     monkeypatch.setattr(
         daemon,
         "_rpc",
-        lambda *args: DaemonMessage(event=None, params={}, response_id="1", result={}),
+        lambda *_args, **_kwargs: DaemonMessage(
+            event=None, params={}, response_id="1", result={}
+        ),
     )
 
     result = daemon.restart(full=False, timeout=1)
@@ -119,13 +122,15 @@ def test_restart_requires_explicit_zero_result_code(monkeypatch):
 
 def test_restart_accepts_only_zero_result_code(monkeypatch):
     daemon = FlutterDaemon(settings())
-    daemon._process = MagicMock()
+    daemon._process = MagicMock(spec=subprocess.Popen)
     daemon._process.poll.return_value = None
     daemon._app_id = "app"
     monkeypatch.setattr(
         daemon,
         "_rpc",
-        lambda *args: DaemonMessage(event=None, params={}, response_id="1", result={"code": 0}),
+        lambda *_args, **_kwargs: DaemonMessage(
+            event=None, params={}, response_id="1", result={"code": 0}
+        ),
     )
 
     assert daemon.restart(full=False, timeout=1).success

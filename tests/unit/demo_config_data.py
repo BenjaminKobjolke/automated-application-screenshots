@@ -1,6 +1,6 @@
 """Shared demo configuration data for demo config tests."""
 
-from config_helpers import write_config
+from config_helpers import write_config as write_config
 
 LANGUAGE_ONLY = {
     "process_name": "app.exe",

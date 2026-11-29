@@ -12,10 +12,10 @@ from screenshot_tool.web_models import (
     ColorScheme,
     LoginHeader,
     PageWaitUntil,
-    WebDevice,
     WebPage,
     WebSettings,
 )
+from screenshot_tool.web_models import WebDevice as WebDevice
 
 _WEB_KEYS = {
     "base_url",

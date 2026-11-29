@@ -18,7 +18,7 @@ def runs(monkeypatch):
     """Capture ffmpeg calls instead of running them."""
     calls = []
 
-    def fake_run(args, cwd=None):
+    def fake_run(args, **_kwargs):
         calls.append(args)
         # The caller stats the output, so leave something behind.
         Path(args[-1]).write_bytes(b"gif")
@@ -65,7 +65,7 @@ def test_stills_gif_trims_the_repeated_last_entry(tmp_path, runs):
 def test_stills_gif_uses_a_concat_list_with_forward_slashes(tmp_path, monkeypatch):
     written = {}
 
-    def fake_run(args, cwd=None):
+    def fake_run(args, **_kwargs):
         written["list"] = Path(args[args.index("-i") + 1]).read_text(encoding="utf-8")
         Path(args[-1]).write_bytes(b"gif")
 

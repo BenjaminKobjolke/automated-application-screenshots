@@ -40,7 +40,7 @@ def test_output_override_applies_to_demo_recording(tmp_path, monkeypatch):
     config_path = _write_config(tmp_path)
     custom_output = tmp_path / "custom"
 
-    def record_still(self, demo, language=None):
+    def record_still(_self, demo, language=None):
         still_path = output_dir_for(demo, language) / "x.png"
         still_path.parent.mkdir(parents=True, exist_ok=True)
         still_path.write_bytes(b"png")
@@ -68,9 +68,11 @@ def test_output_override_applies_to_compose(tmp_path, monkeypatch, include_demo)
     custom_output = tmp_path / "custom"
     seen = {}
 
-    monkeypatch.setattr(DemoCLI, "_run_demo", lambda self, demo, language=None: True)
+    monkeypatch.setattr(
+        DemoCLI, "_run_demo", lambda _self, demo, _language=None: True
+    )
 
-    def compose(selector):
+    def compose(_selector):
         seen["output_dir"] = config.settings.output_dir
         return 0
 
@@ -92,7 +94,7 @@ def test_stills_only_replaces_demo_formats(tmp_path, monkeypatch):
     config_path = _write_config(tmp_path)
     seen = {}
 
-    def record_stills(self, demo, language=None):
+    def record_stills(_self, demo, _language=None):
         seen["formats"] = demo.formats
         seen["wants_video"] = demo.wants_video
         return True
