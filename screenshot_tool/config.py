@@ -31,11 +31,7 @@ from .config_models import (
 from .config_models import (
     VerifyCheck as VerifyCheck,
 )
-from .demo_config import (
-    _LANGUAGE_KEYS,
-    _WINDOW_KEYS,
-    _parse_demo_section,
-)
+from .demo_config import _LANGUAGE_KEYS, _WINDOW_KEYS
 from .demo_config import (
     _VALID_FORMATS as _VALID_FORMATS,
 )
@@ -46,11 +42,10 @@ from .demo_config import (
     _parse_launch as _parse_launch,
 )
 from .demo_config import (
-    _parse_network as _parse_network,
-)
-from .demo_config import (
     _parse_verify as _parse_verify,
 )
+from .demo_section import _parse_demo_section
+from .demo_section import _parse_network as _parse_network
 from .live_config import LiveSettings as LiveSettings
 from .live_config import parse_live
 from .web_config import WebSettings as WebSettings

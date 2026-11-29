@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
+from .compose_models import _FIT_KNOBS, ComposeStep
 from .config_errors import _fail
-from .config_models import _FIT_KNOBS, ComposeStep, DemoSpec
+from .config_models import DemoSpec
 
 _COMPOSE_TYPES = ("tour", "stills_gif", "mp4_gif")
 # Encoder knobs each step type may be told to trade away for a size budget.
