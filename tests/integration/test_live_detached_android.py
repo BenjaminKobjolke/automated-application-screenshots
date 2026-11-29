@@ -8,7 +8,6 @@ import sys
 import psutil
 from android_fake_helpers import install_fake_android
 from live_detached_helpers import (
-    ROOT,
     call,
     running,
     send,

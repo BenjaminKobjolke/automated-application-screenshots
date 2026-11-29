@@ -8,7 +8,6 @@ from PIL import Image
 
 from screenshot_tool import desktop_demo
 from screenshot_tool.capture import WindowCapture
-from screenshot_tool.config import DemoSpec
 from screenshot_tool.demo_protocol import DemoEvent
 from screenshot_tool.demo_server import DemoServer
 from screenshot_tool.recorder import Recorder
