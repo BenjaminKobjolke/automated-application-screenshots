@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import replace
+from pathlib import Path
 from typing import TextIO
 
 from .app_logger import AppLogger
@@ -35,6 +36,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--live-device", metavar="NAME", help="Use the named live.devices AVD")
     parser.add_argument(
+        "--live-log-dir",
+        metavar="FOLDER",
+        help="Keep emulator.log and logcat.txt of an Android --live session in FOLDER",
+    )
+    parser.add_argument(
         "--skip-idle-check",
         action="store_true",
         help="Start without checking whether someone is using the PC",
@@ -58,6 +64,11 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("--target requires --live or --live-start")
     if args.live_device and not (args.live or args.live_start):
         parser.error("--live-device requires --live or --live-start")
+    if args.live_log_dir and not args.live:
+        parser.error(
+            "--live-log-dir requires --live "
+            "(detached sessions log to their session folder)"
+        )
     if args.live and (args.demo or args.compose or args.list or args.start_from):
         parser.error("--live cannot be combined with --demo, --compose, --list or --start-from")
     if args.live_start is not None and (args.demo or args.compose or args.list or args.start_from):
@@ -121,8 +132,9 @@ def run_live(
 
         return live_detached.start(args.live_start, settings)
     AppLogger.info("Starting live screenshot session")
+    log_dir = Path(args.live_log_dir) if args.live_log_dir else None
     return LiveCLI(
-        LiveSession(settings),
+        LiveSession(settings, log_dir=log_dir),
         sys.stdin if stdin is None else stdin,
         sys.stdout if stdout is None else stdout,
     ).run()

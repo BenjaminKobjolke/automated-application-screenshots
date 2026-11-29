@@ -24,6 +24,7 @@ falling back to a checkout next to the app's repo.
 | `--live` | | Start a configured Flutter app and read JSON-lines live commands from stdin until `stop` or EOF. Requires `live` in the config; not combinable with `--demo`, `--compose`, `--list` or `--start-from`. Logs go to stderr and command responses to stdout. See [LIVE.md](LIVE.md) | |
 | `--target` | `windows\|android_emulator` | Override `live.target` for this run; requires `--live` | `live.target` |
 | `--live-device` | `NAME` | Select the AVD mapped to `NAME` in `live.devices`; requires `--live` and the `android_emulator` target | |
+| `--live-log-dir` | `FOLDER` | Keep `emulator.log` and `logcat.txt` of an Android live session in `FOLDER`; requires `--live`, not valid with `--live-start` | |
 | `--skip-idle-check` | | Start without checking recent keyboard or mouse activity | |
 | `--help`, `-h` | | Show usage help and exit | |
 

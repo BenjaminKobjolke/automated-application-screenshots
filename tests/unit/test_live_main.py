@@ -1,10 +1,15 @@
 """Focused tests for the public live CLI modes."""
 
 import json
+from argparse import Namespace
+from unittest.mock import MagicMock
 
 import pytest
 
-from screenshot_tool import main
+from screenshot_tool import live_main, main
+from screenshot_tool.live_cli import LiveCLI
+from screenshot_tool.live_config import LiveSettings, LiveTarget
+from screenshot_tool.live_session import LiveSession
 
 
 def run_main(monkeypatch, *arguments: str) -> int:
@@ -56,3 +61,50 @@ def test_live_start_rejects_target_options_without_live_mode(monkeypatch):
         run_main(monkeypatch, "--target", "windows")
 
     assert error.value.code == 2
+
+
+def test_live_log_dir_requires_live_mode(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as error:
+        run_main(monkeypatch, "--live-log-dir", "logs")
+
+    assert error.value.code == 2
+    assert "--live-log-dir requires --live" in capsys.readouterr().err
+
+
+def test_live_log_dir_rejected_with_live_start(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as error:
+        run_main(
+            monkeypatch,
+            "--config",
+            "config.json",
+            "--live-start",
+            "session",
+            "--live-log-dir",
+            "logs",
+        )
+
+    assert error.value.code == 2
+    assert "--live-log-dir requires --live" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("log_dir", ["logs", None])
+def test_run_live_passes_log_dir_to_live_session(monkeypatch, tmp_path, log_dir):
+    settings = LiveSettings(
+        target=LiveTarget.ANDROID_EMULATOR,
+        port=8766,
+        project_dir=tmp_path,
+    )
+    live_session = MagicMock(spec=LiveSession)
+    live_cli = MagicMock(spec=LiveCLI)
+    live_cli.run.return_value = 0
+    monkeypatch.setattr(live_main, "LiveSession", live_session)
+    monkeypatch.setattr(live_main, "LiveCLI", lambda *_args: live_cli)
+    args = Namespace(
+        live_start=None,
+        live_log_dir=str(tmp_path / log_dir) if log_dir else None,
+    )
+
+    assert live_main.run_live(args, settings) == 0
+
+    expected_log_dir = tmp_path / log_dir if log_dir else None
+    live_session.assert_called_once_with(settings, log_dir=expected_log_dir)
