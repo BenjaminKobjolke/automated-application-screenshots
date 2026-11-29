@@ -8,6 +8,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import psutil
@@ -48,6 +49,15 @@ def _call(action: Callable[..., int], *arguments: object) -> tuple[int, dict[str
     output = io.StringIO()
     code = action(*arguments, output=output)
     return code, json.loads(output.getvalue())
+
+
+def _fake_daemon_pids() -> set[int]:
+    return {
+        process.pid
+        for process in psutil.process_iter(["cmdline"])
+        if process.info["cmdline"]
+        and FAKE_DAEMON.name in " ".join(process.info["cmdline"])
+    }
 
 
 def _wait_for_process_exit(pid: int) -> bool:
@@ -122,23 +132,18 @@ def test_detached_session_failed_start_leaves_no_process_or_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session_dir = tmp_path / "session"
-    settings = _settings(
-        tmp_path,
-        tmp_path / "fake-control",
-        monkeypatch,
-        flutter=[sys.executable, "-c", "import sys; sys.exit(1)"],
+    settings = replace(
+        _settings(tmp_path, tmp_path / "fake-control", monkeypatch),
+        start_timeout=0,
     )
+    existing_daemon_pids = _fake_daemon_pids()
 
     code, response = _call(start, session_dir, settings)
 
     assert code == 1
     assert response["ok"] is False
     assert not (session_dir / "live-session.json").exists()
-    assert not any(
-        process.info["cmdline"]
-        and "fake_flutter_daemon.py" in " ".join(process.info["cmdline"])
-        for process in psutil.process_iter(["cmdline"])
-    )
+    assert _fake_daemon_pids() <= existing_daemon_pids
 
 
 def test_stop_reports_stopped_after_fallback_cleanup(
