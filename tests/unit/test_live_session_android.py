@@ -33,7 +33,9 @@ def test_named_android_shot_recovers_once_after_lost_connection(tmp_path, failur
 
     assert session.shot(ShotRequest("home", tmp_path / "home.png")) == tmp_path / "home.png"
 
-    emulator.ensure.assert_called_once_with(None, False, float(session.settings.start_timeout))
+    emulator.ensure.assert_called_once_with(
+        None, False, float(session.settings.start_timeout), session.settings.gpu
+    )
     assert session._device == "emulator-5556"
     session._relaunch.assert_called_once()
     assert (tmp_path / "home.png").read_bytes() == b"recovered"

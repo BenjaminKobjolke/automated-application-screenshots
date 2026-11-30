@@ -157,6 +157,7 @@ def recover_named_android_shot(
             session.settings.avd,
             session.settings.headless,
             float(session.settings.start_timeout),
+            session.settings.gpu,
         )
         session._device = device_id(session.settings.target, serial)
         result = session._relaunch(session.daemon.output)

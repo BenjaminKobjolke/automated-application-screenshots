@@ -54,7 +54,11 @@ class EmulatorLifecycleHost(Protocol):
 
 
 def ensure_emulator(
-    host: EmulatorLifecycleHost, avd: str | None, headless: bool, timeout: float
+    host: EmulatorLifecycleHost,
+    avd: str | None,
+    headless: bool,
+    timeout: float,
+    gpu: str | None = None,
 ) -> str:
     """Reuse an online emulator or launch the requested AVD and await boot."""
     existing = host.running_serials(min(timeout, emulator_runtime.ADB_TIMEOUT_SECONDS))
@@ -95,6 +99,7 @@ def ensure_emulator(
         if not avd:
             raise ValueError("live.avd is required when no Android emulator is running")
         command = [host._emulator_path(), "-avd", avd]
+        command.extend(["-gpu", gpu] if gpu is not None else [])
         if headless:
             command.append("-no-window")
         command.append("-no-snapshot-save")

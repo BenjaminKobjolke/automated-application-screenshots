@@ -122,6 +122,16 @@ def test_ensure_starts_and_owns_headless_emulator(tmp_path: Path):
     )
 
 
+def test_ensure_passes_gpu_mode_to_emulator_launch(tmp_path: Path):
+    runner, emulator = _owned_emulator(tmp_path)
+
+    emulator.ensure("Pixel_8_API_35", headless=True, timeout=5, gpu="host")
+
+    command = runner.Popen.call_args.args[0]
+    gpu_index = command.index("-gpu")
+    assert command[gpu_index : gpu_index + 2] == ["-gpu", "host"]
+
+
 def test_ensure_records_emulator_output_and_logcat(tmp_path: Path):
     log_dir = tmp_path / "session"
     runner, emulator = _owned_emulator(tmp_path, log_dir)
@@ -150,9 +160,12 @@ def test_ensure_stops_owned_emulator_when_adb_no_longer_lists_it(tmp_path, monke
     kill_tree = MagicMock()
     monkeypatch.setattr(android_emulator_runtime, "kill_process_tree", kill_tree)
 
-    emulator.ensure("Pixel_8_API_35", headless=True, timeout=5)
+    emulator.ensure("Pixel_8_API_35", headless=True, timeout=5, gpu="host")
 
     kill_tree.assert_called_once_with(456)
+    command = emulator._runner.Popen.call_args.args[0]
+    gpu_index = command.index("-gpu")
+    assert command[gpu_index : gpu_index + 2] == ["-gpu", "host"]
 
 
 def test_ensure_disables_crash_report_prompt_with_window(tmp_path: Path):

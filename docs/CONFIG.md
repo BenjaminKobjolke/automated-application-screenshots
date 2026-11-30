@@ -176,6 +176,7 @@ Settings for `screenshot-tool --live`, which starts a Flutter app once and accep
 - `avd` (string, Android): default AVD name. When set, only a running emulator with this exact AVD name is reused; otherwise the named AVD is started. A reused emulator is checked with `pm path android`; if it takes 10 seconds or more, the tool shuts it down and starts it fresh, even if another live session might be using it. The restarted emulator is owned by this session and stopped by `--live-stop`; if shutdown does not finish within 30 seconds, startup reports the emulator and measured time with recovery instructions.
 - `devices` (object, optional, Android): map short names to AVD names, for selection with `--live-device`, e.g. `{"phone": "Pixel_9", "tablet": "Pixel_Tablet"}`.
 - `headless` (boolean, default `false`): start a new emulator without a window.
+- `gpu` (string, optional): emulator graphics mode: `auto`, `host`, `swiftshader_indirect`, `angle_indirect`, or `guest`. When omitted, the emulator uses its default mode.
 - `port` (integer): TCP port used by the app to connect. The tool derives `AUTOMATION_HOST` as `127.0.0.1` for both targets. Android uses `adb reverse tcp:<port> tcp:<port>` for the automation connection and removes the reverse when the session stops, so that link remains available in airplane mode.
 - `flutter` (non-empty string array, default `["flutter"]`): command prefix, such as `["fvm", "flutter"]`.
 - `run_args` (string array, optional): extra arguments appended to `flutter run`.

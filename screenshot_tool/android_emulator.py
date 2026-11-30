@@ -47,9 +47,11 @@ class AndroidEmulator:
         """Return online Android emulator serials reported by adb."""
         return emulator_runtime.running_serials(self._runner, self.adb_path(), timeout)
 
-    def ensure(self, avd: str | None, headless: bool, timeout: float) -> str:
+    def ensure(
+        self, avd: str | None, headless: bool, timeout: float, gpu: str | None = None
+    ) -> str:
         """Reuse an online emulator or launch the requested AVD and await boot."""
-        return ensure_emulator(self, avd, headless, timeout)
+        return ensure_emulator(self, avd, headless, timeout, gpu)
 
     def stop(self) -> None:
         """Shut down only an emulator launched by this driver."""

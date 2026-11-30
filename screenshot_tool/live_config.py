@@ -5,6 +5,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, NoReturn
 
+EMULATOR_GPU_MODES = frozenset(
+    {"auto", "host", "swiftshader_indirect", "angle_indirect", "guest"}
+)
+
 
 class LiveTarget(Enum):
     """Device family that receives the Flutter application."""
@@ -22,6 +26,7 @@ class LiveSettings:
     avd: str | None = None
     devices: dict[str, str] = field(default_factory=dict)
     headless: bool = False
+    gpu: str | None = None
     flutter: tuple[str, ...] = ("flutter",)
     run_args: tuple[str, ...] = ()
     project_dir: Path = Path(".")
@@ -34,6 +39,7 @@ _LIVE_KEYS = {
     "avd",
     "devices",
     "headless",
+    "gpu",
     "port",
     "flutter",
     "run_args",
@@ -72,6 +78,30 @@ def _run_args(config_path: Path, data: dict[str, Any]) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _gpu_mode(config_path: Path, data: dict[str, Any]) -> str | None:
+    gpu = data.get("gpu")
+    if gpu is None:
+        return None
+    if not isinstance(gpu, str) or gpu not in EMULATOR_GPU_MODES:
+        modes = ", ".join(sorted(EMULATOR_GPU_MODES))
+        _fail(config_path, f"live.gpu must be one of: {modes}")
+    return gpu
+
+
+def _live_target(config_path: Path, data: dict[str, Any]) -> LiveTarget:
+    try:
+        return LiveTarget(data.get("target"))
+    except (ValueError, TypeError):
+        _fail(config_path, "live.target must be 'windows' or 'android_emulator'")
+
+
+def _live_port(config_path: Path, data: dict[str, Any]) -> int:
+    port = data.get("port")
+    if not _is_valid_port(port):
+        _fail(config_path, "live.port must be an integer from 1 to 65535")
+    return port
+
+
 def parse_live(config_path: Path, data: Any) -> LiveSettings:
     """Validate a live config section and resolve its app directory."""
     if not isinstance(data, dict):
@@ -80,15 +110,9 @@ def parse_live(config_path: Path, data: Any) -> LiveSettings:
     if unknown:
         _fail(config_path, f"live has unknown option(s): {', '.join(sorted(unknown))}")
 
-    target_value = data.get("target")
-    try:
-        target = LiveTarget(target_value)
-    except (ValueError, TypeError):
-        _fail(config_path, "live.target must be 'windows' or 'android_emulator'")
+    target = _live_target(config_path, data)
 
-    port = data.get("port")
-    if not _is_valid_port(port):
-        _fail(config_path, "live.port must be an integer from 1 to 65535")
+    port = _live_port(config_path, data)
 
     avd = data.get("avd")
     if avd is not None and (not isinstance(avd, str) or not avd):
@@ -102,6 +126,7 @@ def parse_live(config_path: Path, data: Any) -> LiveSettings:
     headless = data.get("headless", False)
     if not isinstance(headless, bool):
         _fail(config_path, "live.headless must be a boolean")
+    gpu = _gpu_mode(config_path, data)
 
     raw_project_dir = data.get("project_dir", ".")
     if not isinstance(raw_project_dir, str) or not raw_project_dir:
@@ -129,6 +154,7 @@ def parse_live(config_path: Path, data: Any) -> LiveSettings:
         avd=avd,
         devices=devices,
         headless=headless,
+        gpu=gpu,
         flutter=_string_list(config_path, data, "flutter", ["flutter"]),
         run_args=_run_args(config_path, data),
         project_dir=project_dir.resolve(),

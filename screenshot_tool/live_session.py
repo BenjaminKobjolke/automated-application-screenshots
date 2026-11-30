@@ -74,6 +74,7 @@ class LiveSession:
                     self.settings.avd,
                     self.settings.headless,
                     float(self.settings.start_timeout),
+                    self.settings.gpu,
                 )
                 self._device = device_id(self.settings.target, serial)
             else:
