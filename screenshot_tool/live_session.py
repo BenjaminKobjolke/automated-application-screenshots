@@ -148,6 +148,14 @@ class LiveSession:
         """Capture a named screen or the current app state and save its PNG."""
         return capture_session_shot(self, request, _COMMAND_TIMEOUT)
 
+    def home(self) -> None:
+        """Show Android's home screen on the selected emulator."""
+        self._require_started()
+        if self.settings.target is not LiveTarget.ANDROID_EMULATOR:
+            raise LiveError("home requires the android_emulator target")
+        assert self.emulator is not None
+        self.emulator.device_screen().home()
+
     def stop(self) -> None:
         """Close the connection and stop only processes owned by this session."""
         try:

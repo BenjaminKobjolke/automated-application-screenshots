@@ -8,6 +8,7 @@ import pytest
 from screenshot_tool.android_emulator import AndroidEmulator
 from screenshot_tool.demo_protocol import DemoEvent
 from screenshot_tool.demo_server import DemoServer
+from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.flutter_daemon import FlutterDaemon
 from screenshot_tool.live_app_link import LiveAppLink
 from screenshot_tool.live_config import LiveSettings, LiveTarget
@@ -82,3 +83,50 @@ def test_system_window_shot_saves_device_png_without_app_request(tmp_path):
     session.app_link.request.assert_not_called()
     emulator.rotation.return_value.locked.assert_called_once_with(True, 60.0)
     emulator.rotation.return_value.locked.return_value.__enter__.assert_called_once()
+
+
+def test_home_then_shot_uses_device_screen_without_app_connector(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.foreground_package.side_effect = ["com.example.app", "com.android.launcher3"]
+    screen.capture_png.return_value = b"launcher png"
+    emulator.device_screen.return_value = screen
+    window = SystemWindow(screen, "com.example.app")
+    session._system_window = window
+
+    assert not window.in_front()
+
+    session.home()
+    destination = tmp_path / "launcher.png"
+    result = session.shot(ShotRequest(None, destination))
+
+    screen.home.assert_called_once_with()
+    assert result == destination
+    assert destination.read_bytes() == b"launcher png"
+    assert screen.foreground_package.call_count == 2
+    screen.capture_png.assert_called_once_with()
+    session.app_link.request.assert_not_called()
+
+
+def test_home_is_rejected_for_started_windows_session(tmp_path):
+    server = MagicMock(spec=DemoServer)
+    daemon = MagicMock(spec=FlutterDaemon)
+    settings = LiveSettings(target=LiveTarget.WINDOWS, port=8766, project_dir=tmp_path)
+    session = LiveSession(settings, server=server, daemon=daemon)
+    session._started = True
+
+    with pytest.raises(LiveError, match="requires the android_emulator target"):
+        session.home()
+
+
+def test_home_requires_started_android_session(tmp_path):
+    server = MagicMock(spec=DemoServer)
+    daemon = MagicMock(spec=FlutterDaemon)
+    emulator = MagicMock(spec=AndroidEmulator)
+    settings = LiveSettings(target=LiveTarget.ANDROID_EMULATOR, port=8766, project_dir=tmp_path)
+    session = LiveSession(settings, server=server, daemon=daemon, emulator=emulator)
+
+    with pytest.raises(LiveError, match="live session is not started"):
+        session.home()
+
+    emulator.device_screen.assert_not_called()

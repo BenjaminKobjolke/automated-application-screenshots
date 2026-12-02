@@ -116,6 +116,10 @@ class DeviceScreen:
         """Return the package owning Android's resumed activity, when available."""
         return parse_foreground_package(self._run("shell", "dumpsys", "activity", "activities"))
 
+    def home(self) -> None:
+        """Send Android Home to the selected device."""
+        self._run("shell", "input", "keyevent", "KEYCODE_HOME")
+
     def capture_png(self) -> bytes:
         """Capture the full device display as PNG bytes."""
         try:

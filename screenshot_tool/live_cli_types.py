@@ -13,6 +13,7 @@ class LiveCommand(str, Enum):
     RELOAD = "reload"
     SCREENS = "screens"
     SHOT = "shot"
+    HOME = "home"
     GESTURE = "gesture"
     READ_TEXT = InputKind.READ_TEXT.value
     TAP_TEXT = InputKind.TAP_TEXT.value

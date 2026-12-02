@@ -153,6 +153,9 @@ class LiveCLI:
         if command is LiveCommand.SHOT:
             path = self._session.shot(_shot_request(request))
             return {"ok": True, "path": str(path)}
+        if command is LiveCommand.HOME:
+            self._session.home()
+            return {"ok": True}
         if command is LiveCommand.GESTURE:
             gesture = parse_gesture_request(request)
             self._session.gesture(gesture)

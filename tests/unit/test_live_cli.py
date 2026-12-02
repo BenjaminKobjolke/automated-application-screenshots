@@ -85,6 +85,20 @@ def test_rejects_commands_before_start_but_allows_stop():
     session.screens.assert_not_called()
 
 
+def test_dispatches_android_home_command():
+    session = MagicMock(spec=LiveSession)
+    session.start.return_value = "emulator-5554"
+    cli, output = make_cli(
+        ['{"command":"start"}', '{"command":"home","id":7}', '{"command":"stop"}'],
+        session,
+    )
+
+    cli.run()
+
+    assert responses(output)[1] == {"ok": True, "command": "home", "id": 7}
+    session.home.assert_called_once_with()
+
+
 def test_unresponsive_reload_returns_failure_result_and_output():
     session = MagicMock(spec=LiveSession)
     session.start.return_value = "windows"

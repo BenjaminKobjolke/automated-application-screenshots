@@ -105,6 +105,23 @@ def test_capture_png_uses_binary_adb_and_checks_signature():
     assert kwargs["timeout"] == 30.0
 
 
+def test_home_uses_selected_serial_and_android_home_key():
+    from screenshot_tool.device_screen import DeviceScreen
+
+    runner = MagicMock(spec=subprocess)
+    screen = DeviceScreen(runner, "adb", "emulator-5556")
+
+    screen.home()
+
+    runner.run.assert_called_once_with(
+        ["adb", "-s", "emulator-5556", "shell", "input", "keyevent", "KEYCODE_HOME"],
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=30.0,
+    )
+
+
 def test_device_screen_adb_timeout_names_command():
     from screenshot_tool.device_screen import DeviceScreen
 

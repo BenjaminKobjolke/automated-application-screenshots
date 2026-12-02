@@ -60,11 +60,20 @@ The process reads one JSON object per line from stdin and writes exactly one JSO
 {"command":"tap_key","key":"details_button","id":8}
 {"command":"type_text","text":"hello","field":"Name","id":9}
 {"command":"press_key","key":"escape","id":10}
-{"command":"reset","app_settings":{"demo_account_token":"recipient"},"id":11}
-{"command":"stop","id":12}
+{"command":"home","id":11}
+{"command":"shot","out":"output/android-home.png","id":12}
+{"command":"reset","app_settings":{"demo_account_token":"recipient"},"id":13}
+{"command":"stop","id":14}
 ```
 
 `start` launches the app and resets it. `screens` returns the connector's screen registry. `shot` navigates to the requested screen and saves its PNG to `out`. It accepts optional `theme` (`dark` or `light`), `section` (a non-empty key registered for that screen), `full` (`true` for a stitched full-length PNG), `record_id` (an integer id for the record the screen opens, such as a todo id; only for screens whose `screens` entry has `record_id`), `language` (a UI language code such as `de` or `en-US`, passed to the app's prepare callback on `navigate`), and `orientation` (`portrait` or `landscape`, Android only). Orientation is restored after each shot, and natural tablet orientation is handled automatically. For example:
+
+`home` is Android-only: it sends Android's Home key to the selected emulator. Follow it with a current-state `shot` (without `screen`) to save the launcher as a full-device PNG:
+
+```json
+{"command":"home"}
+{"command":"shot","out":"output/android-home.png"}
+```
 
 ```json
 {"command":"shot","screen":"habit_edit","out":"output/habit-edit.png","theme":"dark","section":"additional_information"}
@@ -183,6 +192,8 @@ Use separate foreground calls when the caller cannot keep the live JSON-lines st
 uv run screenshot-tool --config path/to/app.json --live-start path/to/session
 uv run screenshot-tool --live-send path/to/session '{"command":"read_text"}'
 uv run screenshot-tool --live-send path/to/session '{"command":"tap_text","text":"Open details"}'
+uv run screenshot-tool --live-send path/to/session '{"command":"home"}'
+uv run screenshot-tool --live-send path/to/session '{"command":"shot","out":"C:/temp/android-home.png"}'
 uv run screenshot-tool --live-send path/to/session '{"command":"shot","out":"C:/temp/current.png"}'
 uv run screenshot-tool --live-stop path/to/session
 ```
