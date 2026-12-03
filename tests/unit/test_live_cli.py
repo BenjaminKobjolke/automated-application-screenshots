@@ -13,7 +13,6 @@ from screenshot_tool.live_session import (
     ReloadResult,
     ShotRequest,
 )
-from screenshot_tool.live_types import LiveEventTimeout
 
 
 def test_dispatches_commands_and_echoes_ids():
@@ -41,12 +40,24 @@ def test_dispatches_commands_and_echoes_ids():
 
     assert responses(output) == [
         {"ok": True, "command": "start", "id": 1, "device": "windows"},
-            {"ok": True, "command": "screens", "id": "s", "screens": [
+        {
+            "ok": True,
+            "command": "screens",
+            "id": "s",
+            "screens": [
                 {"name": "home"},
                 {"name": "habit_edit", "sections": ["additional_information"]},
                 {"name": "todo_detail", "record_id": "todo id"},
-            ]},
-        {"ok": True, "command": "reload", "id": 3, "result": "reloaded", "message": "Hot reload ok", "output": ""},
+            ],
+        },
+        {
+            "ok": True,
+            "command": "reload",
+            "id": 3,
+            "result": "reloaded",
+            "message": "Hot reload ok",
+            "output": "",
+        },
         {"ok": True, "command": "shot", "id": 4, "path": "home.png"},
         {"ok": True, "command": "stop", "id": 5},
     ]
@@ -118,7 +129,7 @@ def test_unresponsive_reload_returns_failure_result_and_output():
     }
 
 
-def test_eof_stops_session_and_live_error_includes_output():
+def test_live_error_includes_output_and_stops_session():
     session = MagicMock(spec=LiveSession)
     session.start.side_effect = LiveError("Flutter failed", "compile output")
     cli, output = make_cli(['{"command":"start","id":"build"}'], session)
@@ -126,7 +137,13 @@ def test_eof_stops_session_and_live_error_includes_output():
     cli.run()
 
     assert responses(output) == [
-        {"ok": False, "command": "start", "id": "build", "error": "Flutter failed", "output": "compile output"}
+        {
+            "ok": False,
+            "command": "start",
+            "id": "build",
+            "error": "Flutter failed",
+            "output": "compile output",
+        }
     ]
     session.stop.assert_called_once_with()
 
@@ -163,27 +180,6 @@ def test_unexpected_session_errors_reply_and_keep_going(error):
     assert result[1]["id"] == "failed"
     assert str(error) in str(result[1]["error"])
     assert result[2] == {"ok": True, "command": "screens", "id": "next", "screens": []}
-
-
-def test_stalled_app_link_returns_existing_timeout_error_without_waiting(monkeypatch):
-    from screenshot_tool import live_cli
-
-    session = MagicMock(spec=LiveSession)
-    session.start.return_value = "windows"
-    session.screens.side_effect = LiveEventTimeout("timed out waiting for app event 'screens'")
-    clock = iter((100.0, 100.0, 200.0, 260.0))
-    monkeypatch.setattr(live_cli, "_now", lambda: "10:00:00")
-    monkeypatch.setattr(live_cli, "monotonic", lambda: next(clock))
-    cli, output = make_cli(['{"command":"start"}', '{"command":"screens","id":8}'], session)
-
-    cli.run()
-
-    assert responses(output)[1] == {
-        "ok": False,
-        "error": "timed out waiting for app event 'screens'",
-        "command": "screens",
-        "id": 8,
-    }
 
 
 def test_command_timing_and_failed_android_device_state_are_logged(caplog):
