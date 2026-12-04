@@ -113,6 +113,56 @@ def test_parse_visible_text_preserves_optional_field_values():
     }
 
 
+def test_visible_text_switch_state_round_trips_as_a_boolean():
+    entries = parse_visible_text(
+        [
+            {
+                "text": "Dual-pane browsing",
+                "kind": "switch",
+                "enabled": True,
+                "bounds": [0.1, 0.2, 0.9, 0.3],
+                "checked": False,
+            }
+        ]
+    )
+
+    assert entries[0].kind is VisibleTextKind.SWITCH
+    assert entries[0].checked is False
+    assert entries[0].to_json()["checked"] is False
+
+
+def test_visible_text_switch_state_is_omitted_for_legacy_entries():
+    entry = parse_visible_text(
+        [
+            {
+                "text": "Legacy switch",
+                "kind": "switch",
+                "enabled": True,
+                "bounds": [0, 0, 1, 1],
+            }
+        ]
+    )[0]
+
+    assert entry.checked is None
+    assert "checked" not in entry.to_json()
+
+
+@pytest.mark.parametrize("checked", [None, "false", 0, 1])
+def test_parse_visible_text_rejects_non_boolean_switch_state(checked):
+    with pytest.raises(ValueError, match="checked"):
+        parse_visible_text(
+            [
+                {
+                    "text": "Dual-pane browsing",
+                    "kind": "switch",
+                    "enabled": True,
+                    "bounds": [0, 0, 1, 1],
+                    "checked": checked,
+                }
+            ]
+        )
+
+
 @pytest.mark.parametrize("field", ["label", "hint", "value"])
 def test_parse_visible_text_rejects_non_string_optional_fields(field):
     entry = {

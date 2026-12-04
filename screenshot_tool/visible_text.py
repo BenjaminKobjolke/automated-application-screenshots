@@ -11,6 +11,7 @@ class VisibleTextKind(str, Enum):
     TEXT = "text"
     BUTTON = "button"
     TEXT_FIELD = "text_field"
+    SWITCH = "switch"
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class VisibleTextEntry:
     label: str | None = None
     hint: str | None = None
     value: str | None = None
+    checked: bool | None = None
 
     def to_json(self) -> dict[str, object]:
         """Serialize the entry, leaving absent optional values out."""
@@ -33,7 +35,7 @@ class VisibleTextEntry:
             "enabled": self.enabled,
             "bounds": list(self.bounds),
         }
-        for name in ("label", "hint", "value"):
+        for name in ("label", "hint", "value", "checked"):
             optional_value = getattr(self, name)
             if optional_value is not None:
                 result[name] = optional_value
@@ -85,6 +87,9 @@ def parse_visible_text(value: object) -> tuple[VisibleTextEntry, ...]:
             if name in item and not isinstance(field_value, str):
                 raise ValueError(f"visible text {name} must be a string")
             optional[name] = field_value
+        checked = item.get("checked")
+        if "checked" in item and not isinstance(checked, bool):
+            raise ValueError("visible text checked must be a boolean")
 
         entries.append(
             VisibleTextEntry(
@@ -92,6 +97,7 @@ def parse_visible_text(value: object) -> tuple[VisibleTextEntry, ...]:
                 kind=kind,
                 enabled=enabled,
                 bounds=(float(left), float(top), float(right), float(bottom)),
+                checked=checked,
                 **optional,
             )
         )

@@ -18,6 +18,8 @@ def app_reader(connection: socket.socket) -> None:
     language: str | None = None
     gestures: list[str] = []
     actions: list[str] = []
+    switch_checked = False
+    scrolled = False
     with connection, connection.makefile("r", encoding="utf-8") as stream:
         for line in stream:
             command = json.loads(line)
@@ -27,6 +29,8 @@ def app_reader(connection: socket.socket) -> None:
                 with Path(command_log).open("a", encoding="utf-8") as log:
                     log.write(json.dumps(command) + "\n")
             if name == "reset":
+                switch_checked = False
+                scrolled = False
                 reset_log = os.environ.get("FLUTTER_FAKE_RESETS")
                 if reset_log:
                     with Path(reset_log).open("a", encoding="utf-8") as stream:
@@ -68,6 +72,8 @@ def app_reader(connection: socket.socket) -> None:
                     language = command.get("language")
                     gestures = []
                     actions = []
+                    switch_checked = False
+                    scrolled = False
                     event = {"event": "navigated", "screen": command["screen"]}
             elif name == "gesture":
                 kind = command["kind"]
@@ -83,47 +89,74 @@ def app_reader(connection: socket.socket) -> None:
                     }
                 else:
                     gestures.append(kind)
+                    if kind == "drag":
+                        scrolled = True
                     event = {"event": "gestured", "kind": kind}
             elif name == "read_text":
                 actions.append("read_text")
-                event = {
-                    "event": "visible_text",
-                    "entries": [
+                entries: list[dict[str, object]] = [
+                    {
+                        "text": "Open details",
+                        "kind": "button",
+                        "enabled": True,
+                        "bounds": [0.1, 0.2, 0.8, 0.3],
+                    },
+                    {
+                        "text": "Welcome",
+                        "kind": "text",
+                        "enabled": True,
+                        "bounds": [0.1, 0.1, 0.8, 0.18],
+                    },
+                    {
+                        "text": "Name",
+                        "kind": "text_field",
+                        "enabled": True,
+                        "bounds": [0.1, 0.4, 0.9, 0.5],
+                        "label": "Name",
+                        "value": "Ada",
+                    },
+                    {
+                        "text": "Dual-pane browsing",
+                        "kind": "switch",
+                        "enabled": True,
+                        "bounds": [0.1, 0.6, 0.9, 0.7],
+                        "checked": switch_checked,
+                    },
+                ]
+                if scrolled:
+                    entries.append(
                         {
-                            "text": "Open details",
-                            "kind": "button",
-                            "enabled": True,
-                            "bounds": [0.1, 0.2, 0.8, 0.3],
-                        },
-                        {
-                            "text": "Welcome",
+                            "text": "Below fold item",
                             "kind": "text",
                             "enabled": True,
-                            "bounds": [0.1, 0.1, 0.8, 0.18],
-                        },
-                        {
-                            "text": "Name",
-                            "kind": "text_field",
-                            "enabled": True,
-                            "bounds": [0.1, 0.4, 0.9, 0.5],
-                            "label": "Name",
-                            "value": "Ada",
-                        },
+                            "bounds": [0.1, 0.1, 0.9, 0.2],
+                        }
+                    )
+                event = {
+                    "event": "visible_text",
+                    "entries": entries
+                    + [
                         {
                             "text": "Future control",
                             "kind": "future_control",
                             "enabled": True,
                             "bounds": [0.0, 0.0, 1.0, 1.0],
-                        },
+                        }
                     ],
                 }
             elif name == "tap_text":
                 text = command["text"]
                 actions.append(f"tap_text:{text}")
-                if text not in ("Open details", "Name"):
+                if text == "Dual-pane browsing":
+                    switch_checked = not switch_checked
+                    event = {"event": "text_tapped", "text": text}
+                elif text not in ("Open details", "Name"):
                     event = {
                         "event": "error",
-                        "message": 'no visible text matched; candidates: "Open details", "Name"',
+                        "message": (
+                            'no visible text matched; candidates: "Open details", '
+                            '"Name", "Dual-pane browsing"'
+                        ),
                     }
                 else:
                     event = {"event": "text_tapped", "text": text}

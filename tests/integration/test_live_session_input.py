@@ -49,7 +49,7 @@ def test_read_text_returns_typed_known_entries_and_skips_unknown_kind(live_sessi
     event = live_session.send_input(parse_input_request(InputKind.READ_TEXT, {}))
 
     assert event.entries is not None
-    assert len(event.entries) == 3
+    assert len(event.entries) == 4
     assert event.entries[0].text == "Open details"
     assert event.entries[0].kind.value == "button"
     assert event.entries[1].text == "Welcome"
@@ -58,6 +58,27 @@ def test_read_text_returns_typed_known_entries_and_skips_unknown_kind(live_sessi
     assert event.entries[2].kind.value == "text_field"
     assert event.entries[2].label == "Name"
     assert event.entries[2].value == "Ada"
+    assert event.entries[3].kind.value == "switch"
+    assert event.entries[3].checked is False
+
+
+def test_read_text_reports_switch_state_before_and_after_toggle(live_session):
+    live_session.start()
+
+    before = live_session.send_input(parse_input_request(InputKind.READ_TEXT, {}))
+    assert before.entries is not None
+    switch_before = next(entry for entry in before.entries if entry.kind.value == "switch")
+    assert switch_before.text == "Dual-pane browsing"
+    assert switch_before.checked is False
+
+    live_session.send_input(
+        parse_input_request(InputKind.TAP_TEXT, {"text": "Dual-pane browsing"})
+    )
+    after = live_session.send_input(parse_input_request(InputKind.READ_TEXT, {}))
+    assert after.entries is not None
+    switch_after = next(entry for entry in after.entries if entry.kind.value == "switch")
+
+    assert switch_after.checked is True
 
 
 def test_missing_text_error_names_candidates_and_session_remains_usable(live_session):

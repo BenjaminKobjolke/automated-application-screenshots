@@ -91,7 +91,11 @@ Before `start`, commands other than `stop` return `{"ok":false,"error":"not star
 
 ### Reading and acting on text
 
-`read_text` returns visible entries in app reading order. Each entry has `text`, `kind` (`text`, `button` or `text_field`), `enabled` and `bounds` (`[left, top, right, bottom]` fractions of the app view). Text fields may also include `label`, `hint` and `value`; absent optional fields are omitted. Unknown entry kinds are skipped so a newer connector can add kinds without breaking older tools.
+`read_text` returns visible entries in app reading order. Each entry has `text`, `kind` (`text`, `button`, `text_field` or `switch`), `enabled` and `bounds` (`[left, top, right, bottom]` fractions of the app view). Text fields may also include `label`, `hint` and `value`. Switch entries may include `checked` as a boolean for their current on/off state. Optional fields are omitted when absent, so older connector responses remain valid; a present `checked` value must be a boolean. Unknown entry kinds are skipped so a newer connector can add kinds without breaking older tools.
+
+```json
+{"text":"Dual-pane browsing","kind":"switch","enabled":true,"bounds":[0.1,0.2,0.9,0.3],"checked":false}
+```
 
 `tap_text` requires a non-empty `text`. It matches exactly by default; set `match` to `contains` for a substring match. `index` optionally selects a zero-based match when more than one item matches. If no item matches, or several match without an index, the connector error names the candidates. `tap_key` requires a non-empty `key` matching a widget's `ValueKey<String>`. `type_text` requires non-empty `text` and types into the focused field; optional `field` first focuses a field by its label or hint. `press_key` requires one of `enter`, `tab`, `shift_tab`, `escape`, `backspace`, `arrow_up`, `arrow_down`, `arrow_left` or `arrow_right`.
 
@@ -112,6 +116,8 @@ Successful replies use the connector's event and are returned to the CLI as `ok:
 ### Gestures and current-state shots
 
 `gesture` sends a `tap`, `drag`, or `pinch` without navigating. Points are `[x,y]` fractions from `0` to `1` across the app view. Add both `screen` and `section` to target a registered section instead; a section requires its screen. `tap` uses `at`; `drag` uses `from` and `to`; `pinch` uses `center` and a positive `scale` (above `1` zooms in, below `1` zooms out). `duration_ms` is optional; the connector uses 100 ms for taps and 300 ms for drags and pinches by default. Invalid values and connector errors return `ok:false` with the error message.
+
+To reach content below a scrollable screen's fold, read its visible text, send a bounded drag, then read the visible text again. Repeat only as needed, using the changed entries to confirm that the content moved.
 
 A `shot` without `screen` captures the current app state without sending `navigate`, preserving zoom or pan. It still requires `out`; `theme` and `full` are allowed. `section`, `record_id`, and `language` require a named `screen`.
 
