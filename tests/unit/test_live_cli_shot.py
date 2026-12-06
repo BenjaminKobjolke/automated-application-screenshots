@@ -130,6 +130,24 @@ def test_shot_live_error_is_returned_unchanged():
     assert responses(output)[1]["error"] == "unknown section additional_information for habit_edit"
 
 
+def test_shot_returns_saved_png_path_in_json_reply(tmp_path):
+    session = MagicMock(spec=LiveSession)
+    session.start.return_value = "emulator-5554"
+    image_path = tmp_path / "home.png"
+    image_path.write_bytes(b"usable png")
+    session.shot.return_value = image_path
+    cli, output = make_cli(
+        ['{"command":"start"}', '{"command":"shot","screen":"home","out":"home.png"}'],
+        session,
+    )
+
+    cli.run()
+
+    shot_response = responses(output)[1]
+    assert shot_response == {"ok": True, "path": str(image_path), "command": "shot"}
+    assert image_path.read_bytes() == b"usable png"
+
+
 def test_shot_request_rejects_section_and_full_together():
     with pytest.raises(ValueError, match="section and full cannot be combined"):
         ShotRequest("home", "x.png", section="a", full=True)

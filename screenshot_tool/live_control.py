@@ -34,6 +34,7 @@ class SessionFile:
     token: str
     pid: int
     reply_timeout: float
+    shot_reply_timeout: float | None = None
 
     def write(self, folder: str | Path) -> None:
         """Atomically write this session's control details."""
@@ -52,6 +53,7 @@ class SessionFile:
                         "token": self.token,
                         "pid": self.pid,
                         "reply_timeout": self.reply_timeout,
+                        "shot_reply_timeout": self.shot_reply_timeout,
                     },
                     stream,
                     separators=(",", ":"),
@@ -75,6 +77,7 @@ class SessionFile:
                 data["pid"],
                 data["reply_timeout"],
             )
+            shot_reply_timeout = data.get("shot_reply_timeout", reply_timeout)
             valid_port = isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535
             valid_token = isinstance(token, str) and bool(token)
             valid_pid = isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
@@ -84,9 +87,23 @@ class SessionFile:
                 and math.isfinite(reply_timeout)
                 and reply_timeout > 0
             )
-            if not (valid_port and valid_token and valid_pid and valid_timeout):
+            valid_shot_timeout = shot_reply_timeout is None or (
+                isinstance(shot_reply_timeout, (int, float))
+                and not isinstance(shot_reply_timeout, bool)
+                and math.isfinite(shot_reply_timeout)
+                and shot_reply_timeout > 0
+            )
+            if not (
+                valid_port and valid_token and valid_pid and valid_timeout and valid_shot_timeout
+            ):
                 return None
-            return cls(port, token, pid, float(reply_timeout))
+            return cls(
+                port,
+                token,
+                pid,
+                float(reply_timeout),
+                float(shot_reply_timeout) if shot_reply_timeout is not None else None,
+            )
         except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             return None
 
@@ -132,8 +149,7 @@ class ControlServer:
                             response = reply.response
                             keep_going = reply.keep_going
                         connection.sendall(
-                            json.dumps(response, separators=(",", ":")).encode("utf-8")
-                            + b"\n"
+                            json.dumps(response, separators=(",", ":")).encode("utf-8") + b"\n"
                         )
                         if not keep_going:
                             return
@@ -149,9 +165,7 @@ class ControlServer:
             self._server.close()
 
 
-def send_line(
-    folder: str | Path, line: str, timeout: float | None = None
-) -> dict[str, object]:
+def send_line(folder: str | Path, line: str, timeout: float | None = None) -> dict[str, object]:
     """Send one command to a session and return its JSON response."""
     session = SessionFile.read(folder)
     if session is None:
@@ -160,7 +174,9 @@ def send_line(
         with socket.create_connection(
             ("127.0.0.1", session.port), timeout=_CONNECT_TIMEOUT
         ) as connection:
-            connection.settimeout(session.reply_timeout if timeout is None else timeout)
+            connection.settimeout(
+                _select_reply_timeout(session, line) if timeout is None else timeout
+            )
             request = session.token.encode("utf-8") + b"\n" + line.encode("utf-8") + b"\n"
             connection.sendall(request)
             response_line = _receive_lines(connection, 1)[0]
@@ -181,6 +197,17 @@ def send_line(
     if response.get("error") == "invalid session token":
         raise SessionGone(f"live session in {folder} rejected its session token")
     return response
+
+
+def _select_reply_timeout(session: SessionFile, line: str) -> float:
+    """Use the longer persisted budget only for shot commands."""
+    try:
+        request = json.loads(line)
+    except (UnicodeError, json.JSONDecodeError):
+        return session.reply_timeout
+    if isinstance(request, dict) and request.get("command") == "shot":
+        return session.shot_reply_timeout or session.reply_timeout
+    return session.reply_timeout
 
 
 def _receive_lines(connection: socket.socket, count: int) -> list[bytes]:

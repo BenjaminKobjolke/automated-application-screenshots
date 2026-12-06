@@ -38,6 +38,7 @@ def test_named_android_shot_recovers_once_after_lost_connection(tmp_path, failur
     )
     assert session._device == "emulator-5556"
     session._relaunch.assert_called_once()
+    assert session.app_link.request.call_count == 3
     assert (tmp_path / "home.png").read_bytes() == b"recovered"
 
 

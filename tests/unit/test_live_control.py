@@ -15,7 +15,13 @@ from screenshot_tool.live_control import ControlServer, SessionFile, SessionGone
 
 
 def test_session_file_round_trip_and_remove(tmp_path: Path) -> None:
-    session = SessionFile(port=43210, token="session-token", pid=1234, reply_timeout=70.0)
+    session = SessionFile(
+        port=43210,
+        token="session-token",
+        pid=1234,
+        reply_timeout=70.0,
+        shot_reply_timeout=120.0,
+    )
 
     session.write(tmp_path)
 
@@ -23,6 +29,56 @@ def test_session_file_round_trip_and_remove(tmp_path: Path) -> None:
     assert (tmp_path / "live-session.json").is_file()
     SessionFile.remove(tmp_path)
     assert not (tmp_path / "live-session.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("line", "expected_timeout"),
+    [
+        ('{"command":"shot"}', 120.0),
+        ('{"command":"screens"}', 70.0),
+    ],
+)
+def test_send_line_selects_shot_timeout_only_for_shot(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    line: str,
+    expected_timeout: float,
+) -> None:
+    session = SessionFile(
+        port=43210,
+        token="session-token",
+        pid=1234,
+        reply_timeout=70.0,
+        shot_reply_timeout=120.0,
+    )
+
+    class FakeConnection:
+        timeout: float | None = None
+
+        def __enter__(self) -> FakeConnection:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def settimeout(self, timeout: float) -> None:
+            self.timeout = timeout
+
+        def sendall(self, _request: bytes) -> None:
+            return None
+
+    connection = FakeConnection()
+    monkeypatch.setattr(SessionFile, "read", lambda _folder: session)
+    monkeypatch.setattr(
+        "screenshot_tool.live_control.socket.create_connection",
+        lambda *_args, **_kwargs: connection,
+    )
+    monkeypatch.setattr(
+        "screenshot_tool.live_control._receive_lines", lambda _connection, _count: [b'{"ok":true}']
+    )
+
+    assert send_line(tmp_path, line) == {"ok": True}
+    assert connection.timeout == expected_timeout
 
 
 @pytest.mark.parametrize("contents", [None, "not json", "{}", '{"port":"bad"}'])

@@ -88,8 +88,21 @@ def send(folder: str | Path, line: str, output: TextIO | None = None) -> int:
 def start_reply_timeout(settings: LiveSettings) -> float:
     """Allow one timeout per bounded startup stage, plus the existing margin."""
     # Android adds adb serial and emulator boot waits before Flutter and app connection/reset.
-    stages = _ANDROID_START_STAGES if settings.target is LiveTarget.ANDROID_EMULATOR else _OTHER_START_STAGES
+    stages = (
+        _ANDROID_START_STAGES
+        if settings.target is LiveTarget.ANDROID_EMULATOR
+        else _OTHER_START_STAGES
+    )
     return float(settings.start_timeout * stages + _START_REPLY_MARGIN_SECONDS)
+
+
+def shot_reply_timeout(settings: LiveSettings) -> float:
+    """Allow an Android shot to reconnect, relaunch Flutter, and retry once."""
+    reply_timeout = start_reply_timeout(settings)
+    if settings.target is not LiveTarget.ANDROID_EMULATOR:
+        return reply_timeout
+    recovery_timeout = settings.start_timeout * _ANDROID_START_STAGES
+    return float(reply_timeout + recovery_timeout + _START_REPLY_MARGIN_SECONDS)
 
 
 def stop(folder: str | Path, output: TextIO | None = None) -> int:
@@ -123,7 +136,8 @@ def serve(folder: str | Path, settings: LiveSettings) -> int:
     server = ControlServer()
     token = secrets.token_urlsafe(32)
     timeout = start_reply_timeout(settings)
-    SessionFile(server.port, token, os.getpid(), timeout).write(directory)
+    shot_timeout = shot_reply_timeout(settings)
+    SessionFile(server.port, token, os.getpid(), timeout, shot_timeout).write(directory)
     cli = LiveCLI(LiveSession(settings, log_dir=directory), sys.stdin, sys.stdout)
     try:
         server.serve(cli, token)

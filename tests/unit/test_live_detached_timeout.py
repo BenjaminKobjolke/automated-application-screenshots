@@ -20,6 +20,20 @@ def test_start_reply_timeout_accounts_for_target_start_stages(target, stages, tm
     assert live_detached.start_reply_timeout(settings) == 10 * stages + 60
 
 
+def test_android_shot_reply_timeout_covers_recovery_after_former_limit(tmp_path):
+    settings = LiveSettings(
+        target=LiveTarget.ANDROID_EMULATOR,
+        port=8766,
+        project_dir=tmp_path,
+        start_timeout=30,
+    )
+
+    timeout = live_detached.shot_reply_timeout(settings)
+
+    assert timeout == 360
+    assert timeout > 181.9
+
+
 def test_start_uses_target_timeout_for_start_reply(monkeypatch, tmp_path):
     settings = LiveSettings(
         target=LiveTarget.ANDROID_EMULATOR,
@@ -29,7 +43,9 @@ def test_start_uses_target_timeout_for_start_reply(monkeypatch, tmp_path):
     )
     process = MagicMock()
     process.stdin = io.BytesIO()
-    session_file = SessionFile(port=1234, token="token", pid=123, reply_timeout=70)
+    session_file = SessionFile(
+        port=1234, token="token", pid=123, reply_timeout=70, shot_reply_timeout=90
+    )
     monkeypatch.setattr(live_detached, "_spawn_server", lambda *_args: process)
     monkeypatch.setattr(live_detached, "_is_server_process", lambda _pid: False)
     monkeypatch.setattr(SessionFile, "read", lambda _folder: session_file)
@@ -64,5 +80,6 @@ def test_serve_uses_start_timeout_and_session_folder_for_logs(monkeypatch, tmp_p
     assert live_detached.serve(tmp_path / "session", settings) == 0
 
     assert written[0].reply_timeout == 100
+    assert written[0].shot_reply_timeout == 200
     live_detached.LiveSession.assert_called_once_with(settings, log_dir=tmp_path / "session")
     cli.stop.assert_called_once_with()
