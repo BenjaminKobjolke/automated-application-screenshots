@@ -63,6 +63,8 @@ def _adb(args: list[str]) -> int:
         return 0
     elif command == ["shell", "getprop", "sys.boot_completed"]:
         print("1")
+    elif len(command) == 5 and command[:2] == ["shell", "monkey"] and command[2] == "-p":
+        (_state() / "foreground").write_text(command[3], encoding="utf-8")
     elif command == ["shell", "dumpsys", "activity", "activities"]:
         foreground_file = _state() / "foreground"
         package = (

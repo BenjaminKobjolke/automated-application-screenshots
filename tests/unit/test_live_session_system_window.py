@@ -81,6 +81,7 @@ def test_system_window_shot_saves_device_png_without_app_request(tmp_path):
 
     window.shot.assert_called_once_with(request)
     session.app_link.request.assert_not_called()
+    emulator.device_screen.assert_not_called()
     emulator.rotation.return_value.locked.assert_called_once_with(True, 60.0)
     emulator.rotation.return_value.locked.return_value.__enter__.assert_called_once()
 

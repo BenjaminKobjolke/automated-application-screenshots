@@ -143,6 +143,40 @@ def test_android_system_window_uses_device_capture_and_returns_to_app(tmp_path, 
         stop(folder)
 
 
+def test_android_named_shot_restores_app_after_screen_listing_and_focus_loss(
+    tmp_path, monkeypatch
+):
+    state = install_fake_android(tmp_path, monkeypatch)
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    command_log = tmp_path / "flutter-commands.jsonl"
+    monkeypatch.setenv("FLUTTER_FAKE_COMMANDS", str(command_log))
+    config = write_config(tmp_path)
+    folder = tmp_path / "session"
+    shot = tmp_path / "home.png"
+
+    start(config, folder)
+    try:
+        assert send(folder, {"command": "screens"})["ok"] is True
+        (state / "foreground").write_text("com.android.launcher3", encoding="utf-8")
+
+        assert send(folder, {"command": "shot", "screen": "home", "out": str(shot)})[
+            "ok"
+        ] is True
+
+        assert shot.read_bytes() == b"fake-png"
+        calls = (state / "calls.log").read_text(encoding="utf-8")
+        assert "shell monkey -p com.example.app 1" in calls
+        assert (state / "foreground").read_text(encoding="utf-8") == "com.example.app"
+        flutter_commands = [
+            json.loads(line) for line in command_log.read_text(encoding="utf-8").splitlines()
+        ]
+        command_names = [command["command"] for command in flutter_commands]
+        assert command_names.index("list_screens") < command_names.index("navigate")
+        assert "screenshot" in command_names
+    finally:
+        stop(folder)
+
+
 def test_android_failed_start_cleans_up_owned_emulator(tmp_path, monkeypatch):
     state = install_fake_android(tmp_path, monkeypatch)
     monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))

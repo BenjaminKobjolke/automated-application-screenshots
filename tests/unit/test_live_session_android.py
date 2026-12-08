@@ -57,6 +57,66 @@ def test_named_android_shot_reports_device_state_when_recovery_fails(tmp_path):
     assert session.app_link.request.call_count == 2
 
 
+def test_named_android_shot_restores_tracked_package_after_focus_loss(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.foreground_package.side_effect = ["com.example.other", "com.example.app"]
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+    session.app_link.request.side_effect = [
+        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
+        DemoEvent(event="screenshot", demo=None, name="home", hwnd=None, png=b"recovered"),
+    ]
+
+    assert session.shot(ShotRequest("home", tmp_path / "home.png")) == tmp_path / "home.png"
+
+    screen.launch_app.assert_called_once_with("com.example.app")
+    assert screen.foreground_package.call_count == 2
+    assert session.app_link.request.call_count == 2
+    assert (tmp_path / "home.png").read_bytes() == b"recovered"
+
+
+def test_named_android_shot_recovers_from_inactive_app_error(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.foreground_package.return_value = "com.example.app"
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+    session.app_link.request.side_effect = [
+        LiveError("app is in the background (lifecycle: inactive)"),
+        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
+        DemoEvent(event="screenshot", demo=None, name="home", hwnd=None, png=b"recovered"),
+    ]
+
+    assert session.shot(ShotRequest("home", tmp_path / "home.png")) == tmp_path / "home.png"
+
+    screen.launch_app.assert_called_once_with("com.example.app")
+    assert session.app_link.request.call_count == 3
+
+
+def test_named_android_shot_reports_foreground_and_lifecycle_when_restore_fails(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.foreground_package.side_effect = [
+        "com.example.app",
+        "com.example.other",
+        "com.example.other",
+    ]
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+    session.app_link.request.side_effect = LiveError(
+        "app is in the background (lifecycle: inactive)"
+    )
+
+    with pytest.raises(LiveError) as error:
+        session.shot(ShotRequest("home", tmp_path / "home.png"))
+
+    assert "com.example.other" in error.value.message
+    assert "lifecycle: inactive" in error.value.message
+    screen.launch_app.assert_called_once_with("com.example.app")
+    session.app_link.request.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("target", "screen"),
     [(LiveTarget.ANDROID_EMULATOR, None), (LiveTarget.WINDOWS, "home")],
