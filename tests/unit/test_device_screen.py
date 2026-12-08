@@ -20,6 +20,18 @@ def test_find_text_node_matches_exact_text_or_content_description():
     assert find_text_node(xml, "USE THIS FOLDER", None, None).label == "USE THIS FOLDER"
 
 
+def test_extract_visible_text_reads_text_and_content_descriptions():
+    from screenshot_tool.device_screen import extract_visible_text
+
+    xml = """<hierarchy>
+      <node text="Readable" content-desc="" />
+      <node text="" content-desc="DOCUMENT_READ_OK:abc123" />
+      <node text="" content-desc="" />
+    </hierarchy>"""
+
+    assert extract_visible_text(xml) == ["Readable", "DOCUMENT_READ_OK:abc123"]
+
+
 def test_find_text_node_matches_content_description_when_text_is_also_present():
     from screenshot_tool.device_screen import find_text_node
 
