@@ -78,6 +78,34 @@ def test_find_text_node_requires_index_for_ambiguous_matches():
         find_text_node(xml, "Documents", None, None)
 
 
+def test_count_matching_text_nodes_counts_duplicate_labels_in_hierarchy_order():
+    from screenshot_tool.device_screen import DeviceScreen
+    from screenshot_tool.live_input import TextMatch
+
+    xml = """<hierarchy>
+      <node text="Media File Explorer" bounds="[0,0][20,20]" />
+      <node text="Other" bounds="[20,0][40,20]" />
+      <node text="Media File Explorer" bounds="[40,0][60,20]" />
+    </hierarchy>"""
+    runner = MagicMock(spec=subprocess)
+    runner.run.side_effect = [
+        subprocess.CompletedProcess([], 0, stdout=""),
+        subprocess.CompletedProcess([], 0, stdout=xml),
+    ]
+    screen = DeviceScreen(runner, "adb", "emulator-5554")
+
+    assert screen.count_matching_text_nodes("Media File Explorer", TextMatch.CONTAINS) == 2
+    assert runner.run.call_args_list[0].args[0] == [
+        "adb",
+        "-s",
+        "emulator-5554",
+        "shell",
+        "uiautomator",
+        "dump",
+        "/sdcard/window_dump.xml",
+    ]
+
+
 def test_capture_png_uses_binary_adb_and_checks_signature():
     from screenshot_tool.device_screen import DeviceScreen
 
