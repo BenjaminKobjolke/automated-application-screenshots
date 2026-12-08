@@ -2,6 +2,7 @@
 
 import hashlib
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -21,7 +22,7 @@ class FakeCommandRunner:
 
     def run(self, args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         self.commands.append(args)
-        if args[0] == "gradle":
+        if args[0] == "gradle" or args[:3] == ["cmd", "/c", "gradle"]:
             app_root = Path(args[args.index("-p") + 1])
             apk = app_root / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
             apk.parent.mkdir(parents=True, exist_ok=True)
@@ -86,6 +87,20 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
     assert tapped_labels[:3] == ["Show roots", "Example App", "Download"]
     assert tapped_labels[3].startswith("screenshot-tool-visual-")
     assert tapped_labels[4] == "sample.txt"
+    build_command = next(
+        command
+        for command in runner.commands
+        if command[0] == "gradle" or command[:3] == ["cmd", "/c", "gradle"]
+    )
+    prefix = ["cmd", "/c"] if sys.platform == "win32" else []
+    assert build_command == prefix + [
+        "gradle",
+        "-p",
+        str(Path(__file__).parent.parent.parent / "test_apps" / "android_document_picker"),
+        "assembleDebug",
+        "assembleAndroidTest",
+        "--no-daemon",
+    ]
     cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
     assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
     emulator.stop.assert_called_once_with()

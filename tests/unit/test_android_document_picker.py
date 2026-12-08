@@ -1,15 +1,64 @@
 """Tests for the isolated Android document-picker workflow."""
 
 import hashlib
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 
+import screenshot_tool.android_document_picker as document_picker
 from screenshot_tool.android_document_picker import (
+    _build_caller,
     fixture_directory,
     result_matches_visible_text,
     run_document_picker,
 )
 from screenshot_tool.live_config import LiveSettings, LiveTarget
+
+
+class RecordingRunner:
+    def __init__(self) -> None:
+        self.args: list[str] | None = None
+        self.kwargs: dict[str, object] | None = None
+
+    def run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess[Any]:
+        self.args = args
+        self.kwargs = kwargs
+        return subprocess.CompletedProcess(args, 0)
+
+
+@pytest.mark.parametrize(
+    ("platform", "prefix"),
+    [("win32", ["cmd", "/c"]), ("linux", [])],
+)
+def test_build_caller_uses_platform_gradle_invocation(
+    tmp_path, monkeypatch, platform: str, prefix: list[str]
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    runner = RecordingRunner()
+    app_root = tmp_path / "caller"
+    apk = tmp_path / "caller.apk"
+    apk.touch()
+
+    _build_caller(runner, app_root, apk)
+
+    assert runner.args == prefix + [
+        "gradle",
+        "-p",
+        str(app_root),
+        "assembleDebug",
+        "assembleAndroidTest",
+        "--no-daemon",
+    ]
+    assert runner.kwargs == {
+        "cwd": str(Path(document_picker.__file__).parent.parent),
+        "capture_output": True,
+        "check": True,
+        "text": True,
+        "timeout": 300,
+    }
 
 
 def test_fixture_directory_is_unique_and_contained_in_downloads():
