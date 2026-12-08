@@ -38,18 +38,54 @@ def _settings() -> LiveSettings:
     return LiveSettings(target=LiveTarget.ANDROID_EMULATOR, port=8765, avd="Test_AVD")
 
 
+def _run_picker(
+    output: Path, runner: FakeCommandRunner, emulator: MagicMock
+) -> tuple[Path, Path]:
+    return run_document_picker(
+        _settings(),
+        "de.example.target",
+        "Example App",
+        output,
+        runner=runner,
+        emulator_factory=lambda **_kwargs: emulator,
+    )
+
+
+def _assert_cleanup(runner: FakeCommandRunner, emulator: MagicMock) -> None:
+    cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
+    assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
+    emulator.stop.assert_called_once_with()
+
+
+def _assert_document_read(runner: FakeCommandRunner, screen: MagicMock) -> None:
+    launch = next(command for command in runner.commands if "am" in command)
+    content = launch[launch.index("--es") + 2]
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    assert screen.visible_text() == [f"DOCUMENT_READ_OK:{digest}"]
+
+
 def _workflow_mocks(
     runner: FakeCommandRunner,
     *,
     provider_count: int = 1,
     failed_provider_indices: tuple[int, ...] = (),
+    download_labels: tuple[str, ...] = ("Download",),
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
     screen.capture_png.return_value = b"\x89PNG\r\n\x1a\nimage"
     screen.count_matching_text_nodes.return_value = provider_count
 
-    def visible_text() -> list[str]:
+    def count_matching_text_nodes(label: str, match: TextMatch) -> int:
+        if match is TextMatch.EXACT and label in {"Download", "Downloads"}:
+            return download_labels.count(label)
+        return provider_count
+
+    screen.count_matching_text_nodes.side_effect = count_matching_text_nodes
+
+    def visible_text(*, before_tap: bool = False) -> list[str]:
         taps = screen.tap_text.call_args_list
+        if before_tap:
+            taps = taps[:-1]
         if not taps:
             return ["Show roots"]
         label = taps[-1].args[0]
@@ -57,8 +93,8 @@ def _workflow_mocks(
         if label == "Show roots":
             return ["Example App"] * provider_count
         if label == "Example App":
-            return ["Show roots"] if index in failed_provider_indices else ["Download"]
-        if label == "Download":
+            return ["Show roots"] if index in failed_provider_indices else list(download_labels)
+        if label in {"Download", "Downloads"}:
             directory = next(command[-1] for command in runner.commands if command[-2:-1] == ["-p"])
             return [Path(directory).name]
         if label.startswith("screenshot-tool-visual-"):
@@ -71,6 +107,12 @@ def _workflow_mocks(
         return []
 
     screen.visible_text.side_effect = visible_text
+
+    def tap_text(label: str, match: TextMatch, **_kwargs: object) -> None:
+        if match is TextMatch.EXACT and label not in visible_text(before_tap=True):
+            raise LiveError(f'No exact fake UI row matches "{label}"')
+
+    screen.tap_text.side_effect = tap_text
     emulator = MagicMock(spec=AndroidEmulator)
     emulator.ensure.return_value = "emulator-5554"
     emulator.adb_path.return_value = "adb"
@@ -83,14 +125,7 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
     emulator, screen = _workflow_mocks(runner)
     output = tmp_path / "captures"
 
-    picker_image, result_image = run_document_picker(
-        _settings(),
-        "de.example.target",
-        "Example App",
-        output,
-        runner=runner,
-        emulator_factory=lambda **_kwargs: emulator,
-    )
+    picker_image, result_image = _run_picker(output, runner, emulator)
 
     assert picker_image.read_bytes().startswith(b"\x89PNG")
     assert result_image.read_bytes().startswith(b"\x89PNG")
@@ -105,7 +140,8 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
         if command[0] == "gradle" or command[:3] == ["cmd", "/c", "gradle"]
     )
     prefix = ["cmd", "/c"] if sys.platform == "win32" else []
-    assert build_command == prefix + [
+    assert build_command == [
+        *prefix,
         "gradle",
         "-p",
         str(Path(__file__).parent.parent.parent / "test_apps" / "android_document_picker"),
@@ -113,9 +149,7 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
         "assembleAndroidTest",
         "--no-daemon",
     ]
-    cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
-    assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
-    emulator.stop.assert_called_once_with()
+    _assert_cleanup(runner, emulator)
 
 
 def test_failed_capture_still_cleans_own_fixture_and_stops_emulator(tmp_path: Path):
@@ -124,18 +158,9 @@ def test_failed_capture_still_cleans_own_fixture_and_stops_emulator(tmp_path: Pa
     screen.capture_png.side_effect = RuntimeError("capture failed")
 
     with pytest.raises(RuntimeError, match="capture failed"):
-        run_document_picker(
-            _settings(),
-            "de.example.target",
-            "Example App",
-            tmp_path,
-            runner=runner,
-            emulator_factory=lambda **_kwargs: emulator,
-        )
+        _run_picker(tmp_path, runner, emulator)
 
-    cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
-    assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
-    emulator.stop.assert_called_once_with()
+    _assert_cleanup(runner, emulator)
 
 
 def test_duplicate_provider_label_tries_entries_until_download_and_captures(
@@ -150,14 +175,7 @@ def test_duplicate_provider_label_tries_entries_until_download_and_captures(
     )
     output = tmp_path / "captures"
 
-    picker_image, result_image = run_document_picker(
-        _settings(),
-        "de.example.target",
-        "Example App",
-        output,
-        runner=runner,
-        emulator_factory=lambda **_kwargs: emulator,
-    )
+    picker_image, result_image = _run_picker(output, runner, emulator)
 
     assert picker_image.read_bytes().startswith(b"\x89PNG")
     assert result_image.read_bytes().startswith(b"\x89PNG")
@@ -179,13 +197,57 @@ def test_duplicate_provider_label_tries_entries_until_download_and_captures(
         "Example App",
         "Download",
     ]
-    launch = next(command for command in runner.commands if "am" in command)
-    expected_text = launch[launch.index("--es") + 2]
-    expected_digest = hashlib.sha256(expected_text.encode("utf-8")).hexdigest()
-    assert screen.visible_text() == [f"DOCUMENT_READ_OK:{expected_digest}"]
-    cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
-    assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
-    emulator.stop.assert_called_once_with()
+    _assert_document_read(runner, screen)
+    _assert_cleanup(runner, emulator)
+
+
+@pytest.mark.parametrize("download_label", ["Download", "Downloads"])
+def test_picker_selects_exact_download_folder_label_and_captures(
+    tmp_path: Path, download_label: str
+):
+    runner = FakeCommandRunner()
+    emulator, screen = _workflow_mocks(runner, download_labels=(download_label,))
+
+    picker_image, result_image = _run_picker(tmp_path, runner, emulator)
+
+    assert picker_image.read_bytes().startswith(b"\x89PNG")
+    assert result_image.read_bytes().startswith(b"\x89PNG")
+    assert screen.capture_png.call_count == 2
+    labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
+    assert labels[:3] == ["Show roots", "Example App", download_label]
+    _assert_document_read(runner, screen)
+    _assert_cleanup(runner, emulator)
+
+
+@pytest.mark.parametrize(
+    ("download_labels", "error"),
+    [
+        ((), "Download or Downloads"),
+        (("Download", "Downloads"), "ambiguous"),
+    ],
+)
+def test_picker_rejects_missing_or_ambiguous_download_label_and_cleans_up(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    download_labels: tuple[str, ...],
+    error: str,
+):
+    from screenshot_tool import android_picker_flow
+
+    monkeypatch.setattr(android_picker_flow, "_PROVIDER_ROOT_TIMEOUT_SECONDS", 0.01)
+    runner = FakeCommandRunner()
+    emulator, screen = _workflow_mocks(runner, download_labels=download_labels)
+
+    with pytest.raises(LiveError, match=error):
+        _run_picker(tmp_path, runner, emulator)
+
+    selected_folder_labels = [
+        tap.args[0]
+        for tap in screen.tap_text.call_args_list
+        if tap.args[0] in {"Download", "Downloads"}
+    ]
+    assert selected_folder_labels == []
+    _assert_cleanup(runner, emulator)
 
 
 def test_provider_entries_without_download_report_failure_and_clean_up(
@@ -199,15 +261,8 @@ def test_provider_entries_without_download_report_failure_and_clean_up(
         runner, provider_count=2, failed_provider_indices=(0, 1)
     )
 
-    with pytest.raises(LiveError, match='Example App.*2 entries'):
-        run_document_picker(
-            _settings(),
-            "de.example.target",
-            "Example App",
-            tmp_path,
-            runner=runner,
-            emulator_factory=lambda **_kwargs: emulator,
-        )
+    with pytest.raises(LiveError, match=r"Example App.*2 entries"):
+        _run_picker(tmp_path, runner, emulator)
 
     provider_taps = [
         call_item
@@ -218,6 +273,4 @@ def test_provider_entries_without_download_report_failure_and_clean_up(
         call("Example App", TextMatch.CONTAINS, index=0),
         call("Example App", TextMatch.CONTAINS, index=1),
     ]
-    cleanup = next(command for command in runner.commands if command[-2:-1] == ["-rf"])
-    assert cleanup[-1].startswith("/sdcard/Download/screenshot-tool-visual-")
-    emulator.stop.assert_called_once_with()
+    _assert_cleanup(runner, emulator)

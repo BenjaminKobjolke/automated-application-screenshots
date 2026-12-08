@@ -35,7 +35,9 @@ target package is already installed, then builds and installs only the test call
 test is not reset or removed.
 
 When several picker entries contain the provider label, the workflow tries them in screen order and
-keeps the first that shows the `Download` folder. If none does, it fails with the visible labels.
+keeps the first that shows an exact `Download` or `Downloads` folder row. It selects that row only
+when exactly one matching row is visible. If neither label appears, or the choice is ambiguous, the
+workflow fails with the visible labels instead of selecting another location.
 
 ## Outputs and cleanup
 

@@ -13,6 +13,7 @@ FIXTURE_FILENAME = "sample.txt"
 RESULT_PREFIX = "DOCUMENT_READ_OK:"
 _RESULT_TIMEOUT_SECONDS = 30
 _PROVIDER_ROOT_TIMEOUT_SECONDS = 10
+_DOWNLOAD_FOLDER_LABELS = ("Download", "Downloads")
 
 
 class _VisibleTextTimeout(LiveError):
@@ -57,15 +58,17 @@ def _wait_for_label(screen: DeviceScreen, expected: str) -> None:
 
 
 def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
-    """Try duplicate provider rows in hierarchy order until Download is visible."""
+    """Try duplicate provider rows in hierarchy order until Downloads is visible."""
     count = screen.count_matching_text_nodes(provider_label, TextMatch.CONTAINS)
     for index in range(count):
         screen.tap_text(provider_label, TextMatch.CONTAINS, index=index)
         try:
             _wait_for_visible_text(
                 screen,
-                lambda visible: any("Download" in label for label in visible),
-                lambda _visible: "Provider root did not show Download",
+                lambda visible: any(
+                    label in _DOWNLOAD_FOLDER_LABELS for label in visible
+                ),
+                lambda _visible: "Provider root did not show Download or Downloads",
                 timeout=_PROVIDER_ROOT_TIMEOUT_SECONDS,
             )
             return
@@ -77,9 +80,31 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
     visible = screen.visible_text()
     labels = ", ".join(visible[:12]) or "none"
     raise LiveError(
-        f'No "{provider_label}" entry showed Download after trying {count} entries. '
+        f'No "{provider_label}" entry showed Download or Downloads '
+        f"after trying {count} entries. "
         f"Visible labels: {labels}"
     )
+
+
+def _select_download_folder(screen: DeviceScreen) -> None:
+    """Select the sole visible exact Download folder row, if there is one."""
+    visible = screen.visible_text()
+    matching_rows = [
+        (label, screen.count_matching_text_nodes(label, TextMatch.EXACT))
+        for label in _DOWNLOAD_FOLDER_LABELS
+        if label in visible
+    ]
+    row_count = sum(count for _label, count in matching_rows)
+    if row_count != 1:
+        labels = ", ".join(visible[:12]) or "none"
+        if row_count == 0:
+            message = "Android picker did not show an exact Download or Downloads folder row"
+        else:
+            message = "Android picker showed an ambiguous Download or Downloads folder row"
+        raise LiveError(f"{message}. Visible labels: {labels}")
+
+    label = next(label for label, count in matching_rows if count == 1)
+    screen.tap_text(label, TextMatch.EXACT)
 
 
 def capture_picker_flow(
@@ -91,7 +116,7 @@ def capture_picker_flow(
     screen.tap_text("Show roots", TextMatch.CONTAINS)
     _wait_for_label(screen, provider_label)
     _open_provider_root(screen, provider_label)
-    screen.tap_text("Download", TextMatch.EXACT)
+    _select_download_folder(screen)
     folder_name = remote_directory.rsplit("/", 1)[-1]
     _wait_for_label(screen, folder_name)
     screen.tap_text(folder_name, TextMatch.EXACT)
