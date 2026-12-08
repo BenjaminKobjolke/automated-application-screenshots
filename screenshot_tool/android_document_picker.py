@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -88,9 +89,12 @@ def _validate_request(target_package: str, provider_label: str, live: LiveSettin
 
 
 def _build_caller(runner: CommandRunner, app_root: Path, apk: Path) -> None:
+    gradle_command = ["gradle"]
+    if sys.platform == "win32":
+        gradle_command = ["cmd", "/c", *gradle_command]
     runner.run(
-        [
-            "gradle",
+        gradle_command
+        + [
             "-p",
             str(app_root),
             "assembleDebug",
