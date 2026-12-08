@@ -137,6 +137,10 @@ class DeviceScreen:
         """Send Android Home to the selected device."""
         self._run("shell", "input", "keyevent", "KEYCODE_HOME")
 
+    def launch_app(self, package: str) -> None:
+        """Bring one known package to the foreground through Android's launcher."""
+        self._run("shell", "monkey", "-p", package, "1")
+
     def capture_png(self) -> bytes:
         """Capture the full device display as PNG bytes."""
         try:

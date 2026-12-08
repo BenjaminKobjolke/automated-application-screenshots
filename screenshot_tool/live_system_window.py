@@ -21,12 +21,27 @@ class SystemWindow:
         self._screen = screen
         self._app_package = app_package
 
+    @property
+    def app_package(self) -> str | None:
+        """Return the app package captured when the live session connected."""
+        return self._app_package
+
+    def foreground_package(self) -> str | None:
+        """Return the currently resumed Android package."""
+        return self._screen.foreground_package()
+
+    def launch_app(self) -> None:
+        """Ask Android to bring the tracked app package to the foreground."""
+        if self._app_package is None:
+            raise LiveError("the connected app package was not recorded")
+        self._screen.launch_app(self._app_package)
+
     def in_front(self) -> bool:
         """Return whether the foreground activity belongs to another package."""
         if self._app_package is None:
             return False
         try:
-            package = self._screen.foreground_package()
+            package = self.foreground_package()
         except Exception as error:
             AppLogger.warning(f"Could not detect Android foreground activity: {error}")
             return False

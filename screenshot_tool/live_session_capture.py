@@ -8,6 +8,7 @@ from typing import Protocol
 
 from .android_emulator import AndroidEmulator
 from .live_config import LiveTarget
+from .live_session_android_recovery import capture_named_android_shot
 from .live_session_workflows import (
     LiveSessionWorkflowHost,
     capture_shot,
@@ -56,6 +57,13 @@ def capture_session_shot(
                 command_timeout,
             )
         with rotation:
+            if (
+                request.screen is not None
+                and session.settings.target is LiveTarget.ANDROID_EMULATOR
+            ):
+                return capture_named_android_shot(
+                    session, request, command_timeout, capture_shot
+                )
             if session._system_window_in_front():
                 assert session._system_window is not None
                 return session._system_window.shot(request)
