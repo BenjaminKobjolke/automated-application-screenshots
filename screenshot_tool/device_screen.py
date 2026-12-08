@@ -50,6 +50,23 @@ def parse_foreground_package(output: str) -> str | None:
     return None
 
 
+def extract_visible_text(xml: str) -> list[str]:
+    """Return unique text and accessibility labels in an Android UI hierarchy."""
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError as error:
+        raise LiveError(f"Could not read Android UI hierarchy: {error}") from error
+
+    labels: list[str] = []
+    seen: set[str] = set()
+    for element in root.iter():
+        for label in (element.attrib.get("text", ""), element.attrib.get("content-desc", "")):
+            if label and label not in seen:
+                seen.add(label)
+                labels.append(label)
+    return labels
+
+
 def find_text_node(
     xml: str,
     text: str,
@@ -163,6 +180,11 @@ class DeviceScreen:
         node = find_text_node(xml, text, match, index)
         self._run("shell", "input", "tap", str(node.center[0]), str(node.center[1]))
         return node
+
+    def visible_text(self) -> list[str]:
+        """Read text and accessibility labels from the current Android UI hierarchy."""
+        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
+        return extract_visible_text(self._run("exec-out", "cat", _DUMP_PATH))
 
     def _point(self, point: tuple[float, float]) -> tuple[int, int]:
         width, height = parse_wm_size(self._run("shell", "wm", "size"))
