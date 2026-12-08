@@ -8,29 +8,32 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
 from screenshot_tool import android_emulator_runtime
 from screenshot_tool.android_emulator import AndroidEmulator
+from screenshot_tool.android_picker_flow import (
+    FIXTURE_FILENAME as _FIXTURE_FILENAME,
+)
+from screenshot_tool.android_picker_flow import (
+    RESULT_PREFIX as _RESULT_PREFIX,
+)
+from screenshot_tool.android_picker_flow import (
+    capture_picker_flow,
+)
 from screenshot_tool.app_logger import AppLogger
 from screenshot_tool.config import load_config
-from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_config import LiveSettings, LiveTarget
-from screenshot_tool.live_input import TextMatch
 from screenshot_tool.live_types import LiveError
 
 _PACKAGE_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
 _RUN_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 _CALLER_PACKAGE = "de.xida.screenshottests.documentpicker"
 _CALLER_ACTIVITY = f"{_CALLER_PACKAGE}/de.xida.screenshottests.DocumentPickerActivity"
-_FIXTURE_FILENAME = "sample.txt"
 _FIXTURE_PREFIX = "document-picker-fixture:"
-_RESULT_PREFIX = "DOCUMENT_READ_OK:"
-_RESULT_TIMEOUT_SECONDS = 30
 
 
 class CommandRunner(Protocol):
@@ -112,61 +115,6 @@ def _build_caller(runner: CommandRunner, app_root: Path, apk: Path) -> None:
     AppLogger.info("Android document-picker caller build completed")
 
 
-def _wait_for_visible_text(
-    screen: DeviceScreen,
-    success_predicate: Callable[[list[str]], bool],
-    timeout_message: Callable[[list[str]], str],
-) -> list[str]:
-    deadline = time.monotonic() + _RESULT_TIMEOUT_SECONDS
-    last_visible: list[str] = []
-    while time.monotonic() < deadline:
-        last_visible = screen.visible_text()
-        if success_predicate(last_visible):
-            return last_visible
-        time.sleep(0.5)
-    raise LiveError(timeout_message(last_visible))
-
-
-def _wait_for_result(screen: DeviceScreen) -> list[str]:
-    return _wait_for_visible_text(
-        screen,
-        lambda visible: _RESULT_PREFIX in " ".join(visible)
-        or "DOCUMENT_READ_FAILED" in " ".join(visible),
-        lambda visible: (
-            "Caller did not report the selected document result within 30 seconds; "
-            f"visible labels: {', '.join(visible[:12]) or 'none'}"
-        ),
-    )
-
-
-def _wait_for_label(screen: DeviceScreen, expected: str) -> None:
-    """Wait until one visible UI label contains the requested text."""
-    _wait_for_visible_text(
-        screen,
-        lambda visible: any(expected in label for label in visible),
-        lambda _visible: f'Android picker did not show "{expected}" within 30 seconds',
-    )
-
-
-def _capture_picker_flow(
-    screen: DeviceScreen, provider_label: str, remote_directory: str
-) -> tuple[bytes, bytes, list[str]]:
-    _wait_for_label(screen, "Show roots")
-    picker_image = screen.capture_png()
-    screen.tap_text("Show roots", TextMatch.CONTAINS)
-    _wait_for_label(screen, provider_label)
-    screen.tap_text(provider_label, TextMatch.CONTAINS)
-    _wait_for_label(screen, "Download")
-    screen.tap_text("Download", TextMatch.EXACT)
-    folder_name = remote_directory.rsplit("/", 1)[-1]
-    _wait_for_label(screen, folder_name)
-    screen.tap_text(folder_name, TextMatch.EXACT)
-    _wait_for_label(screen, _FIXTURE_FILENAME)
-    screen.tap_text(_FIXTURE_FILENAME, TextMatch.EXACT)
-    visible = _wait_for_result(screen)
-    return picker_image, screen.capture_png(), visible
-
-
 def run_document_picker(
     live: LiveSettings | None,
     target_package: str,
@@ -237,7 +185,7 @@ def run_document_picker(
             )
 
         screen = emulator.device_screen()
-        picker_png, result_png, visible = _capture_picker_flow(
+        picker_png, result_png, visible = capture_picker_flow(
             screen, provider_label, remote_directory
         )
         picker_image.write_bytes(picker_png)

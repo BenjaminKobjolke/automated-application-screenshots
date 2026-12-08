@@ -34,6 +34,9 @@ The workflow requires the named AVD and refuses a physical-device target. It che
 target package is already installed, then builds and installs only the test caller. The app under
 test is not reset or removed.
 
+When several picker entries contain the provider label, the workflow tries them in screen order and
+keeps the first that shows the `Download` folder. If none does, it fails with the visible labels.
+
 ## Outputs and cleanup
 
 The output directory receives:

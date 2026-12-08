@@ -74,6 +74,24 @@ def find_text_node(
     index: int | None,
 ) -> TextNode:
     """Find one UI node by its text/content description and return its center."""
+    visible, matched = _matching_text_nodes(xml, text, match)
+
+    if index is not None:
+        if index >= len(matched):
+            raise LiveError(_not_found_message(text, visible))
+        return matched[index]
+    if not matched:
+        raise LiveError(_not_found_message(text, visible))
+    if len(matched) > 1:
+        labels = ", ".join(f'"{node.label}"' for node in matched[:10])
+        raise LiveError(f'Multiple Android UI nodes match "{text}": {labels}; provide index')
+    return matched[0]
+
+
+def _matching_text_nodes(
+    xml: str, text: str, match: TextMatch | None
+) -> tuple[list[tuple[str, tuple[int, int]]], list[TextNode]]:
+    """Return visible labels and matching nodes in Android hierarchy order."""
     try:
         root = ET.fromstring(xml)
     except ET.ParseError as error:
@@ -103,16 +121,7 @@ def find_text_node(
         if is_match:
             matched.append(TextNode(label, center))
 
-    if index is not None:
-        if index >= len(matched):
-            raise LiveError(_not_found_message(text, visible))
-        return matched[index]
-    if not matched:
-        raise LiveError(_not_found_message(text, visible))
-    if len(matched) > 1:
-        labels = ", ".join(f'"{node.label}"' for node in matched[:10])
-        raise LiveError(f'Multiple Android UI nodes match "{text}": {labels}; provide index')
-    return matched[0]
+    return visible, matched
 
 
 def _not_found_message(text: str, visible: list[tuple[str, tuple[int, int]]]) -> str:
@@ -189,6 +198,14 @@ class DeviceScreen:
         """Read text and accessibility labels from the current Android UI hierarchy."""
         self._run("shell", "uiautomator", "dump", _DUMP_PATH)
         return extract_visible_text(self._run("exec-out", "cat", _DUMP_PATH))
+
+    def count_matching_text_nodes(self, text: str, match: TextMatch | None = None) -> int:
+        """Count matching hierarchy nodes in screen order using tap_text's rules."""
+        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
+        _visible, matched = _matching_text_nodes(
+            self._run("exec-out", "cat", _DUMP_PATH), text, match
+        )
+        return len(matched)
 
     def _point(self, point: tuple[float, float]) -> tuple[int, int]:
         width, height = parse_wm_size(self._run("shell", "wm", "size"))
