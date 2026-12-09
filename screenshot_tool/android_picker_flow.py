@@ -74,15 +74,17 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
         screen.tap_text(provider_label, TextMatch.CONTAINS, index=index)
         download_rows: list[TextNode] = []
 
-        def has_one_download_row(_visible: list[str]) -> bool:
-            rows = [
+        def has_one_download_row(
+            _visible: list[str], rows: list[TextNode] = download_rows
+        ) -> bool:
+            matching_rows = [
                 node
                 for label in _DOWNLOAD_FOLDER_LABELS
                 for node in screen.actionable_text_nodes(label, TextMatch.EXACT)
             ]
-            if len(rows) != 1:
+            if len(matching_rows) != 1:
                 return False
-            download_rows[:] = rows
+            rows[:] = matching_rows
             return True
 
         try:
@@ -111,10 +113,14 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
     )
 
 
-def _select_fixture_folder(screen: DeviceScreen, folder_name: str) -> None:
-    """Select the unique fixture folder only when its hierarchy row is actionable."""
+def _select_fixture_folder(
+    screen: DeviceScreen, folder_name: str, *, allow_missing: bool = False
+) -> bool:
+    """Select the unique actionable fixture row, reporting whether it was present."""
     visible = screen.visible_text()
     matching_nodes = screen.matching_text_nodes(folder_name, TextMatch.EXACT)
+    if not matching_nodes and allow_missing:
+        return False
     if len(matching_nodes) != 1 or not matching_nodes[0].actionable:
         labels = _labels_text(visible)
         candidates = "; ".join(
@@ -132,6 +138,7 @@ def _select_fixture_folder(screen: DeviceScreen, folder_name: str) -> None:
 
     node = matching_nodes[0]
     screen.tap_text(folder_name, TextMatch.EXACT, index=node.index)
+    return True
 
 
 def capture_picker_flow(
@@ -141,10 +148,11 @@ def capture_picker_flow(
     _wait_for_label(screen, "Show roots")
     picker_image = screen.capture_png()
     folder_name = remote_directory.rsplit("/", 1)[-1]
-    screen.tap_text("Show roots", TextMatch.CONTAINS)
-    _wait_for_label(screen, provider_label)
-    _open_provider_root(screen, provider_label)
-    _select_fixture_folder(screen, folder_name)
+    if not _select_fixture_folder(screen, folder_name, allow_missing=True):
+        screen.tap_text("Show roots", TextMatch.CONTAINS)
+        _wait_for_label(screen, provider_label)
+        _open_provider_root(screen, provider_label)
+        _select_fixture_folder(screen, folder_name)
     AppLogger.info(f"Picker after fixture folder tap: {_labels_text(screen.visible_text())}")
     _wait_for_label(screen, FIXTURE_FILENAME)
     screen.tap_text(FIXTURE_FILENAME, TextMatch.EXACT)
