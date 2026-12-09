@@ -35,9 +35,11 @@ target package is already installed, then builds and installs only the test call
 test is not reset or removed.
 
 When several picker entries contain the provider label, the workflow tries them in screen order and
-keeps the first that shows an exact `Download` or `Downloads` folder row. It selects that row only
-when exactly one matching row is visible. If neither label appears, or the choice is ambiguous, the
-workflow fails with the visible labels instead of selecting another location.
+keeps the first that shows an exact `Download` or `Downloads` folder row. Android can expose the same
+label on a heading and on the folder row. The workflow uses the UI hierarchy's clickable row context
+to select the folder while ignoring matching non-actionable labels. If there is no actionable match,
+or more than one actionable folder row remains, navigation fails with the visible labels instead of
+selecting an arbitrary location.
 
 ## Outputs and cleanup
 
