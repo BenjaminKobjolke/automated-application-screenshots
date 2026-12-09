@@ -116,10 +116,12 @@ def capture_picker_flow(
     """Capture the picker and caller result while verifying the selected fixture."""
     _wait_for_label(screen, "Show roots")
     picker_image = screen.capture_png()
-    screen.tap_text("Show roots", TextMatch.CONTAINS)
-    _wait_for_label(screen, provider_label)
-    _open_provider_root(screen, provider_label)
     folder_name = remote_directory.rsplit("/", 1)[-1]
+    initial_visible = screen.visible_text()
+    if not any(label in _DOWNLOAD_FOLDER_LABELS for label in initial_visible):
+        screen.tap_text("Show roots", TextMatch.CONTAINS)
+        _wait_for_label(screen, provider_label)
+        _open_provider_root(screen, provider_label)
     _select_fixture_folder(screen, folder_name)
     _wait_for_label(screen, FIXTURE_FILENAME)
     screen.tap_text(FIXTURE_FILENAME, TextMatch.EXACT)
