@@ -87,35 +87,27 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
     )
 
 
-def _select_download_folder(screen: DeviceScreen) -> None:
-    """Select the sole exact Download folder node in an actionable hierarchy row."""
+def _select_fixture_folder(screen: DeviceScreen, folder_name: str) -> None:
+    """Select the unique fixture folder only when its hierarchy row is actionable."""
     visible = screen.visible_text()
-    matching_nodes = [
-        (label, node)
-        for label in _DOWNLOAD_FOLDER_LABELS
-        for node in screen.matching_text_nodes(label, TextMatch.EXACT)
-    ]
-    matching_rows = [
-        (label, node) for label, node in matching_nodes if node.actionable
-    ]
-    if len(matching_rows) != 1:
+    matching_nodes = screen.matching_text_nodes(folder_name, TextMatch.EXACT)
+    if len(matching_nodes) != 1 or not matching_nodes[0].actionable:
         labels = ", ".join(visible[:12]) or "none"
         candidates = "; ".join(
-            f'{label}: {text_node_diagnostic(node)}'
-            for label, node in matching_nodes[:10]
+            text_node_diagnostic(node) for node in matching_nodes[:10]
         ) or "none"
         message = (
-            "Android picker did not show an actionable exact Download or "
-            "Downloads folder row"
-            if not matching_rows
-            else "Android picker showed an ambiguous Download or Downloads folder row"
+            "Android picker did not show one actionable exact fixture folder row"
+            if len(matching_nodes) <= 1
+            else "Android picker showed an ambiguous exact fixture folder row"
         )
         raise LiveError(
-            f"{message}. Candidates: {candidates}. Visible labels: {labels}"
+            f'{message} for "{folder_name}". Candidates: {candidates}. '
+            f"Visible labels: {labels}"
         )
 
-    label, node = matching_rows[0]
-    screen.tap_text(label, TextMatch.EXACT, index=node.index)
+    node = matching_nodes[0]
+    screen.tap_text(folder_name, TextMatch.EXACT, index=node.index)
 
 
 def capture_picker_flow(
@@ -127,10 +119,8 @@ def capture_picker_flow(
     screen.tap_text("Show roots", TextMatch.CONTAINS)
     _wait_for_label(screen, provider_label)
     _open_provider_root(screen, provider_label)
-    _select_download_folder(screen)
     folder_name = remote_directory.rsplit("/", 1)[-1]
-    _wait_for_label(screen, folder_name)
-    screen.tap_text(folder_name, TextMatch.EXACT)
+    _select_fixture_folder(screen, folder_name)
     _wait_for_label(screen, FIXTURE_FILENAME)
     screen.tap_text(FIXTURE_FILENAME, TextMatch.EXACT)
     visible = _wait_for_result(screen)
