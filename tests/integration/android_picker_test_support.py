@@ -85,6 +85,17 @@ def workflow_mocks(
 
     screen.count_matching_text_nodes.side_effect = count_matching_text_nodes
 
+    def fixture_hierarchy() -> str:
+        assert download_hierarchy_xml is not None
+        remote_directory = next(
+            command[-1]
+            for command in runner.commands
+            if command[-2:-1] == ["-p"]
+        )
+        return download_hierarchy_xml.replace(
+            "__FIXTURE_FOLDER__", Path(remote_directory).name
+        )
+
     def matching_download_nodes(label: str, match: TextMatch) -> list[object]:
         from screenshot_tool.device_screen import TextNode
 
@@ -92,7 +103,7 @@ def workflow_mocks(
             return []
         if download_hierarchy_xml is not None:
             _visible, matches = matching_text_nodes(
-                download_hierarchy_xml, label, match
+                fixture_hierarchy(), label, match
             )
             return matches
         matches = [*non_actionable_download_labels, *download_labels]
@@ -123,13 +134,10 @@ def workflow_mocks(
             if index in failed_provider_indices:
                 return ["Show roots"]
             if download_hierarchy_xml is not None:
-                return extract_visible_text(download_hierarchy_xml)
+                return extract_visible_text(fixture_hierarchy())
             return list(
                 dict.fromkeys((*non_actionable_download_labels, *download_labels))
             )
-        if label in {"Download", "Downloads"}:
-            directory = next(command[-1] for command in runner.commands if command[-2:-1] == ["-p"])
-            return [Path(directory).name]
         if label.startswith("screenshot-tool-visual-"):
             return ["sample.txt"]
         if label == "sample.txt":

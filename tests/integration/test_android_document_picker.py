@@ -25,9 +25,20 @@ from tests.integration.android_picker_test_support import (
 )
 
 
+def _downloads_fixture_hierarchy() -> str:
+    fixture = (
+        Path(__file__).parent.parent
+        / "fixtures"
+        / "android_picker_downloads_fixture_hierarchy.xml"
+    )
+    return fixture.read_text(encoding="utf-8")
+
+
 def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path: Path):
     runner = FakeCommandRunner()
-    emulator, screen = _workflow_mocks(runner)
+    emulator, screen = _workflow_mocks(
+        runner, download_hierarchy_xml=_downloads_fixture_hierarchy()
+    )
     output = tmp_path / "captures"
 
     picker_image, result_image = _run_picker(output, runner, emulator)
@@ -36,9 +47,9 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
     assert result_image.read_bytes().startswith(b"\x89PNG")
     assert screen.capture_png.call_count == 2
     tapped_labels = [call.args[0] for call in screen.tap_text.call_args_list]
-    assert tapped_labels[:3] == ["Show roots", "Example App", "Download"]
-    assert tapped_labels[3].startswith("screenshot-tool-visual-")
-    assert tapped_labels[4] == "sample.txt"
+    assert tapped_labels[:2] == ["Show roots", "Example App"]
+    assert tapped_labels[2].startswith("screenshot-tool-visual-")
+    assert tapped_labels[3] == "sample.txt"
     build_command = next(
         command
         for command in runner.commands
@@ -54,6 +65,7 @@ def test_fake_adb_workflow_builds_installs_captures_and_cleans_fixture(tmp_path:
         "assembleAndroidTest",
         "--no-daemon",
     ]
+    _assert_document_read(runner, screen)
     _assert_cleanup(runner, emulator)
 
 
@@ -76,7 +88,10 @@ def test_duplicate_provider_label_tries_entries_until_download_and_captures(
     monkeypatch.setattr(android_picker_flow, "_PROVIDER_ROOT_TIMEOUT_SECONDS", 0.01)
     runner = FakeCommandRunner()
     emulator, screen = _workflow_mocks(
-        runner, provider_count=2, failed_provider_indices=(0,)
+        runner,
+        provider_count=2,
+        failed_provider_indices=(0,),
+        download_hierarchy_xml=_downloads_fixture_hierarchy(),
     )
     output = tmp_path / "captures"
 
@@ -95,41 +110,23 @@ def test_duplicate_provider_label_tries_entries_until_download_and_captures(
         call("Example App", TextMatch.CONTAINS, index=1),
     ]
     labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
-    assert labels[:5] == [
+    assert labels[:4] == [
         "Show roots",
         "Example App",
         "Show roots",
         "Example App",
-        "Download",
     ]
+    assert labels[4].startswith("screenshot-tool-visual-")
     _assert_document_read(runner, screen)
     _assert_cleanup(runner, emulator)
 
 
-@pytest.mark.parametrize("download_label", ["Download", "Downloads"])
-def test_picker_selects_exact_download_folder_label_and_captures(
-    tmp_path: Path, download_label: str
+def test_picker_rejects_download_headings_and_selects_fixture_folder(
+    tmp_path: Path,
 ):
     runner = FakeCommandRunner()
-    emulator, screen = _workflow_mocks(runner, download_labels=(download_label,))
-
-    picker_image, result_image = _run_picker(tmp_path, runner, emulator)
-
-    assert picker_image.read_bytes().startswith(b"\x89PNG")
-    assert result_image.read_bytes().startswith(b"\x89PNG")
-    assert screen.capture_png.call_count == 2
-    labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
-    assert labels[:3] == ["Show roots", "Example App", download_label]
-    _assert_document_read(runner, screen)
-    _assert_cleanup(runner, emulator)
-
-
-def test_picker_selects_actionable_downloads_when_context_repeats_label(tmp_path: Path):
-    runner = FakeCommandRunner()
     emulator, screen = _workflow_mocks(
-        runner,
-        download_labels=("Downloads",),
-        non_actionable_download_labels=("Downloads",),
+        runner, download_hierarchy_xml=_downloads_fixture_hierarchy()
     )
 
     picker_image, result_image = _run_picker(tmp_path, runner, emulator)
@@ -137,8 +134,8 @@ def test_picker_selects_actionable_downloads_when_context_repeats_label(tmp_path
     assert picker_image.read_bytes().startswith(b"\x89PNG")
     assert result_image.read_bytes().startswith(b"\x89PNG")
     labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
-    assert labels[:3] == ["Show roots", "Example App", "Downloads"]
-    screen.tap_text.assert_any_call("Downloads", TextMatch.EXACT, index=1)
+    assert labels[2].startswith("screenshot-tool-visual-")
+    assert "Downloads" not in labels
     _assert_document_read(runner, screen)
     _assert_cleanup(runner, emulator)
 
@@ -160,11 +157,9 @@ def test_picker_reports_indistinguishable_download_headings_without_tapping(
         _run_picker(tmp_path, runner, emulator)
 
     message = str(error.value)
-    assert "did not show an actionable exact Download or Downloads folder row" in message
-    assert "index=0 actionable=false" in message
-    assert "index=1 actionable=false" in message
-    assert "com.google.android.documentsui:id/breadcrumb_text" in message
-    assert "com.google.android.documentsui:id/toolbar" in message
+    assert "did not show one actionable exact fixture folder row" in message
+    assert "Candidates: none" in message
+    assert "Visible labels: Downloads" in message
     selected_folder_labels = [
         tap.args[0]
         for tap in screen.tap_text.call_args_list
@@ -174,33 +169,37 @@ def test_picker_reports_indistinguishable_download_headings_without_tapping(
     _assert_cleanup(runner, emulator)
 
 
-@pytest.mark.parametrize(
-    ("download_labels", "error"),
-    [
-        ((), "Download or Downloads"),
-        (("Download", "Downloads"), "ambiguous"),
-        (("Downloads", "Downloads"), "ambiguous"),
-    ],
-)
-def test_picker_rejects_missing_or_ambiguous_download_label_and_cleans_up(
+@pytest.mark.parametrize("case", ["missing", "duplicate", "non_actionable"])
+def test_picker_rejects_unsafe_fixture_folder_matches_and_cleans_up(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    download_labels: tuple[str, ...],
-    error: str,
+    case: str,
 ):
-    from screenshot_tool import android_picker_flow
+    hierarchy = _downloads_fixture_hierarchy()
+    row_start = hierarchy.index("      <!-- FIXTURE_ROW_START -->")
+    row_end = hierarchy.index("      <!-- FIXTURE_ROW_END -->") + len(
+        "      <!-- FIXTURE_ROW_END -->\n"
+    )
+    folder_row = hierarchy[row_start:row_end]
+    if case == "missing":
+        hierarchy = hierarchy.replace(folder_row, "")
+    elif case == "duplicate":
+        hierarchy = hierarchy.replace(folder_row, folder_row + folder_row)
+    else:
+        hierarchy = hierarchy.replace(
+            'resource-id="fixture_row" clickable="true"',
+            'resource-id="fixture_row" clickable="false"',
+        )
 
-    monkeypatch.setattr(android_picker_flow, "_PROVIDER_ROOT_TIMEOUT_SECONDS", 0.01)
     runner = FakeCommandRunner()
-    emulator, screen = _workflow_mocks(runner, download_labels=download_labels)
+    emulator, screen = _workflow_mocks(runner, download_hierarchy_xml=hierarchy)
 
-    with pytest.raises(LiveError, match=error):
+    with pytest.raises(LiveError, match="fixture folder"):
         _run_picker(tmp_path, runner, emulator)
 
     selected_folder_labels = [
         tap.args[0]
         for tap in screen.tap_text.call_args_list
-        if tap.args[0] in {"Download", "Downloads"}
+        if tap.args[0].startswith("screenshot-tool-visual-")
     ]
     assert selected_folder_labels == []
     _assert_cleanup(runner, emulator)
