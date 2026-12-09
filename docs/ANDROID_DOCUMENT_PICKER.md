@@ -34,12 +34,14 @@ The workflow requires the named AVD and refuses a physical-device target. It che
 target package is already installed, then builds and installs only the test caller. The app under
 test is not reset or removed.
 
-When several picker entries contain the provider label, the workflow tries them in screen order and
-keeps the first that shows an exact `Download` or `Downloads` folder row. Android can expose the same
-label on a heading and on the folder row. The workflow uses the UI hierarchy's clickable row context
-to select the folder while ignoring matching non-actionable labels. If there is no actionable match,
-or more than one actionable folder row remains, navigation fails with the visible labels instead of
-selecting an arbitrary location.
+If the picker already opens in `Download` or `Downloads`, the workflow treats those labels as the
+current-location headings and opens the uniquely named fixture directory directly. It taps that
+entry only when the hierarchy exposes exactly one actionable match; a missing, repeated, or
+non-actionable match fails without selecting an arbitrary item. When the picker opens elsewhere,
+the workflow uses `Show roots`, tries provider entries containing the configured label in screen
+order, and keeps the first that shows an exact `Download` or `Downloads` folder row. Android can
+expose the same label on a heading and on the folder row, so navigation ignores matching
+non-actionable labels and fails when the folder cannot be selected safely.
 
 ## Outputs and cleanup
 
