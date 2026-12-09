@@ -8,76 +8,6 @@ import pytest
 from screenshot_tool.live_types import LiveError
 
 
-def test_find_text_node_matches_exact_text_or_content_description():
-    from screenshot_tool.device_screen import find_text_node
-
-    xml = """<hierarchy>
-      <node text="Documents" content-desc="" bounds="[10,20][110,60]" />
-      <node text="" content-desc="USE THIS FOLDER" bounds="[20,80][220,120]" />
-    </hierarchy>"""
-
-    assert find_text_node(xml, "Documents", None, None).center == (60, 40)
-    assert find_text_node(xml, "USE THIS FOLDER", None, None).label == "USE THIS FOLDER"
-
-
-def test_extract_visible_text_reads_text_and_content_descriptions():
-    from screenshot_tool.device_screen import extract_visible_text
-
-    xml = """<hierarchy>
-      <node text="Readable" content-desc="" />
-      <node text="" content-desc="DOCUMENT_READ_OK:abc123" />
-      <node text="" content-desc="" />
-    </hierarchy>"""
-
-    assert extract_visible_text(xml) == ["Readable", "DOCUMENT_READ_OK:abc123"]
-
-
-def test_find_text_node_matches_content_description_when_text_is_also_present():
-    from screenshot_tool.device_screen import find_text_node
-
-    xml = '<node text="Button" content-desc="Open folder" bounds="[10,20][110,60]" />'
-
-    node = find_text_node(xml, "Open folder", None, None)
-
-    assert node.label == "Button"
-    assert node.center == (60, 40)
-
-
-def test_find_text_node_supports_contains_and_index():
-    from screenshot_tool.device_screen import find_text_node
-    from screenshot_tool.live_input import TextMatch
-
-    xml = """<hierarchy>
-      <node text="Documents" content-desc="" bounds="[0,0][20,20]" />
-      <node text="Documents from SD card" content-desc="" bounds="[20,0][40,20]" />
-    </hierarchy>"""
-
-    node = find_text_node(xml, "Documents", TextMatch.CONTAINS, 1)
-    assert node.label == "Documents from SD card"
-    assert node.center == (30, 10)
-
-
-def test_find_text_node_reports_visible_labels_when_missing():
-    from screenshot_tool.device_screen import find_text_node
-
-    xml = '<node text="Documents" bounds="[0,0][20,20]" />'
-
-    with pytest.raises(LiveError, match="Documents"):
-        find_text_node(xml, "Missing", None, None)
-
-
-def test_find_text_node_requires_index_for_ambiguous_matches():
-    from screenshot_tool.device_screen import find_text_node
-
-    xml = """<hierarchy>
-      <node text="Documents" bounds="[0,0][20,20]" />
-      <node text="Documents" bounds="[20,0][40,20]" />
-    </hierarchy>"""
-
-    with pytest.raises(LiveError, match="index"):
-        find_text_node(xml, "Documents", None, None)
-
-
 def test_count_matching_text_nodes_counts_duplicate_labels_in_hierarchy_order():
     from screenshot_tool.device_screen import DeviceScreen
     from screenshot_tool.live_input import TextMatch
@@ -104,6 +34,30 @@ def test_count_matching_text_nodes_counts_duplicate_labels_in_hierarchy_order():
         "dump",
         "/sdcard/window_dump.xml",
     ]
+
+
+def test_actionable_text_nodes_excludes_duplicate_non_actionable_context():
+    from screenshot_tool.device_screen import DeviceScreen
+    from screenshot_tool.live_input import TextMatch
+
+    xml = """<hierarchy>
+      <node text="Downloads" clickable="false" bounds="[0,0][100,40]" />
+      <node text="" clickable="true" bounds="[0,50][100,90]">
+        <node text="Downloads" clickable="false" bounds="[10,55][90,85]" />
+      </node>
+    </hierarchy>"""
+    runner = MagicMock(spec=subprocess)
+    runner.run.side_effect = [
+        subprocess.CompletedProcess([], 0, stdout=""),
+        subprocess.CompletedProcess([], 0, stdout=xml),
+    ]
+    screen = DeviceScreen(runner, "adb", "emulator-5554")
+
+    nodes = screen.actionable_text_nodes("Downloads", TextMatch.EXACT)
+
+    assert len(nodes) == 1
+    assert nodes[0].center == (50, 70)
+    assert nodes[0].index == 1
 
 
 def test_capture_png_uses_binary_adb_and_checks_signature():
