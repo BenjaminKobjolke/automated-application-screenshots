@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
+from screenshot_tool.device_hierarchy import text_node_diagnostic
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_input import TextMatch
 from screenshot_tool.live_types import LiveError
@@ -89,18 +90,29 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
 def _select_download_folder(screen: DeviceScreen) -> None:
     """Select the sole exact Download folder node in an actionable hierarchy row."""
     visible = screen.visible_text()
-    matching_rows = [
+    matching_nodes = [
         (label, node)
         for label in _DOWNLOAD_FOLDER_LABELS
-        for node in screen.actionable_text_nodes(label, TextMatch.EXACT)
+        for node in screen.matching_text_nodes(label, TextMatch.EXACT)
+    ]
+    matching_rows = [
+        (label, node) for label, node in matching_nodes if node.actionable
     ]
     if len(matching_rows) != 1:
         labels = ", ".join(visible[:12]) or "none"
-        if not any(label in visible for label in _DOWNLOAD_FOLDER_LABELS):
-            message = "Android picker did not show an exact Download or Downloads folder row"
-        else:
-            message = "Android picker showed an ambiguous Download or Downloads folder row"
-        raise LiveError(f"{message}. Visible labels: {labels}")
+        candidates = "; ".join(
+            f'{label}: {text_node_diagnostic(node)}'
+            for label, node in matching_nodes[:10]
+        ) or "none"
+        message = (
+            "Android picker did not show an actionable exact Download or "
+            "Downloads folder row"
+            if not matching_rows
+            else "Android picker showed an ambiguous Download or Downloads folder row"
+        )
+        raise LiveError(
+            f"{message}. Candidates: {candidates}. Visible labels: {labels}"
+        )
 
     label, node = matching_rows[0]
     screen.tap_text(label, TextMatch.EXACT, index=node.index)

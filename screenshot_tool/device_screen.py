@@ -99,21 +99,23 @@ class DeviceScreen:
 
     def count_matching_text_nodes(self, text: str, match: TextMatch | None = None) -> int:
         """Count matching hierarchy nodes in screen order using tap_text's rules."""
-        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
-        _visible, matched = matching_text_nodes(
-            self._run("exec-out", "cat", _DUMP_PATH), text, match
-        )
-        return len(matched)
+        return len(self.matching_text_nodes(text, match))
 
     def actionable_text_nodes(
         self, text: str, match: TextMatch | None = None
     ) -> list[TextNode]:
         """Return matching nodes that can be tapped directly or through a clickable row."""
+        return [node for node in self.matching_text_nodes(text, match) if node.actionable]
+
+    def matching_text_nodes(
+        self, text: str, match: TextMatch | None = None
+    ) -> list[TextNode]:
+        """Return every matching hierarchy node, including non-actionable context labels."""
         self._run("shell", "uiautomator", "dump", _DUMP_PATH)
         _visible, matched = matching_text_nodes(
             self._run("exec-out", "cat", _DUMP_PATH), text, match
         )
-        return [node for node in matched if node.actionable]
+        return matched
 
     def _point(self, point: tuple[float, float]) -> tuple[int, int]:
         width, height = parse_wm_size(self._run("shell", "wm", "size"))

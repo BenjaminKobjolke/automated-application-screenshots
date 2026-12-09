@@ -17,6 +17,18 @@ _ACTIVITY_PATTERN = re.compile(
 
 
 @dataclass(frozen=True)
+class HierarchyNodeContext:
+    """Useful identity and action attributes for one hierarchy element."""
+
+    class_name: str
+    resource_id: str
+    text: str
+    content_description: str
+    clickable: str
+    bounds: str
+
+
+@dataclass(frozen=True)
 class TextNode:
     """Visible label, device-pixel center, and match context for one UI node."""
 
@@ -24,6 +36,7 @@ class TextNode:
     center: tuple[int, int]
     index: int = 0
     actionable: bool = False
+    ancestry: tuple[HierarchyNodeContext, ...] = ()
 
 
 def parse_foreground_package(output: str) -> str | None:
@@ -105,8 +118,48 @@ def matching_text_nodes(
                 ancestor.attrib.get("clickable", "").lower() == "true"
                 for ancestor in _ancestors(element, parents)
             )
-            matched.append(TextNode(label, center, len(matched), actionable))
+            ancestry = tuple(
+                _context_for(ancestor)
+                for ancestor in _ancestors(element, parents)
+                if ancestor.tag != "hierarchy"
+            )
+            matched.append(TextNode(label, center, len(matched), actionable, ancestry))
     return visible, matched
+
+
+def text_node_diagnostic(node: TextNode) -> str:
+    """Format a matched node's actionability and ancestry for safe error messages."""
+    ancestry = ", ".join(_context_diagnostic(context) for context in node.ancestry)
+    return f"index={node.index} actionable={str(node.actionable).lower()} ancestry=[{ancestry}]"
+
+
+def _context_for(element: ET.Element) -> HierarchyNodeContext:
+    """Keep the stable, useful attributes from one UI hierarchy element."""
+    return HierarchyNodeContext(
+        class_name=element.attrib.get("class", ""),
+        resource_id=element.attrib.get("resource-id", ""),
+        text=element.attrib.get("text", ""),
+        content_description=element.attrib.get("content-desc", ""),
+        clickable=element.attrib.get("clickable", "").lower(),
+        bounds=element.attrib.get("bounds", ""),
+    )
+
+
+def _context_diagnostic(context: HierarchyNodeContext) -> str:
+    """Format non-empty hierarchy attributes without losing their names."""
+    attributes = [f"class={context.class_name}" if context.class_name else ""]
+    for name, value in (
+        ("resource-id", context.resource_id),
+        ("text", context.text),
+        ("content-desc", context.content_description),
+    ):
+        if value:
+            attributes.append(f'{name}="{value}"')
+    if context.clickable:
+        attributes.append(f"clickable={context.clickable}")
+    if context.bounds:
+        attributes.append(f'bounds="{context.bounds}"')
+    return ",".join(attribute for attribute in attributes if attribute)
 
 
 def _parse_hierarchy(xml: str) -> ET.Element:
