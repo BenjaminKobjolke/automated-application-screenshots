@@ -143,6 +143,37 @@ def test_picker_selects_actionable_downloads_when_context_repeats_label(tmp_path
     _assert_cleanup(runner, emulator)
 
 
+def test_picker_reports_indistinguishable_download_headings_without_tapping(
+    tmp_path: Path,
+):
+    fixture = (
+        Path(__file__).parent.parent
+        / "fixtures"
+        / "android_picker_downloads_hierarchy.xml"
+    )
+    runner = FakeCommandRunner()
+    emulator, screen = _workflow_mocks(
+        runner, download_hierarchy_xml=fixture.read_text(encoding="utf-8")
+    )
+
+    with pytest.raises(LiveError) as error:
+        _run_picker(tmp_path, runner, emulator)
+
+    message = str(error.value)
+    assert "did not show an actionable exact Download or Downloads folder row" in message
+    assert "index=0 actionable=false" in message
+    assert "index=1 actionable=false" in message
+    assert "com.google.android.documentsui:id/breadcrumb_text" in message
+    assert "com.google.android.documentsui:id/toolbar" in message
+    selected_folder_labels = [
+        tap.args[0]
+        for tap in screen.tap_text.call_args_list
+        if tap.args[0] in {"Download", "Downloads"}
+    ]
+    assert selected_folder_labels == []
+    _assert_cleanup(runner, emulator)
+
+
 @pytest.mark.parametrize(
     ("download_labels", "error"),
     [

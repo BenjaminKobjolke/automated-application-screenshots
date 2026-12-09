@@ -73,3 +73,34 @@ def test_find_text_node_requires_index_for_ambiguous_matches():
 
     with pytest.raises(LiveError, match="index"):
         find_text_node(xml, "Documents", None, None)
+
+
+def test_matching_text_nodes_include_actionable_ancestor_attributes():
+    from screenshot_tool.device_hierarchy import matching_text_nodes, text_node_diagnostic
+    from screenshot_tool.live_input import TextMatch
+
+    xml = """<hierarchy>
+      <node class="android.widget.ListView" resource-id="android:id/list"
+            clickable="false" bounds="[0,0][400,800]">
+        <node class="android.widget.FrameLayout" resource-id="com.android.documentsui:id/item_root"
+              clickable="true" bounds="[0,100][400,180]">
+          <node class="android.widget.TextView" text="Downloads" content-desc=""
+                clickable="false" bounds="[48,120][180,160]" />
+        </node>
+      </node>
+    </hierarchy>"""
+
+    _visible, nodes = matching_text_nodes(xml, "Downloads", TextMatch.EXACT)
+
+    assert len(nodes) == 1
+    assert nodes[0].actionable is True
+    row = nodes[0].ancestry[1]
+    assert row.class_name == "android.widget.FrameLayout"
+    assert row.resource_id == "com.android.documentsui:id/item_root"
+    assert row.clickable == "true"
+    assert row.bounds == "[0,100][400,180]"
+    diagnostic = text_node_diagnostic(nodes[0])
+    assert "index=0" in diagnostic
+    assert "actionable=true" in diagnostic
+    assert "com.android.documentsui:id/item_root" in diagnostic
+    assert 'bounds="[0,100][400,180]"' in diagnostic

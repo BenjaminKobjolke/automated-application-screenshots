@@ -7,6 +7,10 @@ from unittest.mock import MagicMock
 
 from screenshot_tool.android_document_picker import run_document_picker
 from screenshot_tool.android_emulator import AndroidEmulator
+from screenshot_tool.device_hierarchy import (
+    extract_visible_text,
+    matching_text_nodes,
+)
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_config import LiveSettings, LiveTarget
 from screenshot_tool.live_input import TextMatch
@@ -68,6 +72,7 @@ def workflow_mocks(
     failed_provider_indices: tuple[int, ...] = (),
     download_labels: tuple[str, ...] = ("Download",),
     non_actionable_download_labels: tuple[str, ...] = (),
+    download_hierarchy_xml: str | None = None,
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
     screen.capture_png.return_value = b"\x89PNG\r\n\x1a\nimage"
@@ -80,19 +85,29 @@ def workflow_mocks(
 
     screen.count_matching_text_nodes.side_effect = count_matching_text_nodes
 
-    def actionable_text_nodes(label: str, match: TextMatch) -> list[object]:
+    def matching_download_nodes(label: str, match: TextMatch) -> list[object]:
         from screenshot_tool.device_screen import TextNode
 
         if match is not TextMatch.EXACT:
             return []
+        if download_hierarchy_xml is not None:
+            _visible, matches = matching_text_nodes(
+                download_hierarchy_xml, label, match
+            )
+            return matches
         matches = [*non_actionable_download_labels, *download_labels]
         return [
-            TextNode(candidate, (50, 70 + index * 50), index)
+            TextNode(
+                candidate,
+                (50, 70 + index * 50),
+                sum(previous == candidate for previous in matches[:index]),
+                index >= len(non_actionable_download_labels),
+            )
             for index, candidate in enumerate(matches)
-            if candidate == label and index >= len(non_actionable_download_labels)
+            if candidate == label
         ]
 
-    screen.actionable_text_nodes.side_effect = actionable_text_nodes
+    screen.matching_text_nodes.side_effect = matching_download_nodes
 
     def visible_text(*, before_tap: bool = False) -> list[str]:
         taps = screen.tap_text.call_args_list
@@ -107,7 +122,11 @@ def workflow_mocks(
         if label == "Example App":
             if index in failed_provider_indices:
                 return ["Show roots"]
-            return list(dict.fromkeys((*non_actionable_download_labels, *download_labels)))
+            if download_hierarchy_xml is not None:
+                return extract_visible_text(download_hierarchy_xml)
+            return list(
+                dict.fromkeys((*non_actionable_download_labels, *download_labels))
+            )
         if label in {"Download", "Downloads"}:
             directory = next(command[-1] for command in runner.commands if command[-2:-1] == ["-p"])
             return [Path(directory).name]
