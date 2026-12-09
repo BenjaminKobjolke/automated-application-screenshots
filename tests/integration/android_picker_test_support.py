@@ -70,6 +70,17 @@ def assert_document_read(runner: FakeCommandRunner, screen: MagicMock) -> None:
     assert screen.visible_text() == [f"DOCUMENT_READ_OK:{digest}"]
 
 
+def _fixture_hierarchy(runner: FakeCommandRunner, hierarchy_xml: str) -> str:
+    remote_directory = next(
+        command[-1]
+        for command in runner.commands
+        if command[-2:-1] == ["-p"]
+    )
+    return hierarchy_xml.replace(
+        "__FIXTURE_FOLDER__", Path(remote_directory).name
+    )
+
+
 def workflow_mocks(
     runner: FakeCommandRunner,
     *,
@@ -80,6 +91,7 @@ def workflow_mocks(
     download_hierarchy_xml: str | None = None,
     provider_root_hierarchy_xml: str | None = None,
     initial_downloads: bool = False,
+    initial_download_hierarchy_xml: str | None = None,
     fixture_listing: tuple[str, ...] | None = None,
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
@@ -96,14 +108,12 @@ def workflow_mocks(
 
     def fixture_hierarchy() -> str:
         assert download_hierarchy_xml is not None
-        remote_directory = next(
-            command[-1]
-            for command in runner.commands
-            if command[-2:-1] == ["-p"]
-        )
-        return download_hierarchy_xml.replace(
-            "__FIXTURE_FOLDER__", Path(remote_directory).name
-        )
+        return _fixture_hierarchy(runner, download_hierarchy_xml)
+
+    def initial_hierarchy() -> str:
+        source = initial_download_hierarchy_xml or download_hierarchy_xml
+        assert source is not None
+        return _fixture_hierarchy(runner, source)
 
     def provider_root_hierarchy() -> str:
         if provider_root_hierarchy_xml is not None:
@@ -131,7 +141,7 @@ def workflow_mocks(
                 return []
             hierarchy = fixture_hierarchy()
         elif initial_downloads and not taps:
-            hierarchy = fixture_hierarchy()
+            hierarchy = initial_hierarchy()
         else:
             hierarchy = provider_root_hierarchy()
         _visible, matches = matching_text_nodes(hierarchy, label, match)
@@ -148,7 +158,7 @@ def workflow_mocks(
             taps = taps[:-1]
         if not taps:
             if initial_downloads and download_hierarchy_xml is not None:
-                return ["Show roots", *extract_visible_text(fixture_hierarchy())]
+                return ["Show roots", *extract_visible_text(initial_hierarchy())]
             return ["Show roots"]
         label = taps[-1].args[0]
         index = taps[-1].kwargs.get("index")
@@ -163,9 +173,9 @@ def workflow_mocks(
         if label in {"Download", "Downloads"}:
             return extract_visible_text(fixture_hierarchy())
         if label.startswith("screenshot-tool-visual-"):
-            if any(tap.args[0] == "Download" for tap in taps[:-1]):
-                return list(fixture_listing) if fixture_listing is not None else ["sample.txt"]
-            return extract_visible_text(fixture_hierarchy())
+            if fixture_listing is not None:
+                return list(fixture_listing)
+            return ["sample.txt"]
         if label == "sample.txt":
             launch = next(command for command in runner.commands if "am" in command)
             content = launch[launch.index("--es") + 2]
