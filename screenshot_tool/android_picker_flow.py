@@ -87,24 +87,23 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
 
 
 def _select_download_folder(screen: DeviceScreen) -> None:
-    """Select the sole visible exact Download folder row, if there is one."""
+    """Select the sole exact Download folder node in an actionable hierarchy row."""
     visible = screen.visible_text()
     matching_rows = [
-        (label, screen.count_matching_text_nodes(label, TextMatch.EXACT))
+        (label, node)
         for label in _DOWNLOAD_FOLDER_LABELS
-        if label in visible
+        for node in screen.actionable_text_nodes(label, TextMatch.EXACT)
     ]
-    row_count = sum(count for _label, count in matching_rows)
-    if row_count != 1:
+    if len(matching_rows) != 1:
         labels = ", ".join(visible[:12]) or "none"
-        if row_count == 0:
+        if not any(label in visible for label in _DOWNLOAD_FOLDER_LABELS):
             message = "Android picker did not show an exact Download or Downloads folder row"
         else:
             message = "Android picker showed an ambiguous Download or Downloads folder row"
         raise LiveError(f"{message}. Visible labels: {labels}")
 
-    label = next(label for label, count in matching_rows if count == 1)
-    screen.tap_text(label, TextMatch.EXACT)
+    label, node = matching_rows[0]
+    screen.tap_text(label, TextMatch.EXACT, index=node.index)
 
 
 def capture_picker_flow(

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
-import xml.etree.ElementTree as ET
-from dataclasses import dataclass
 from typing import Any, Protocol
 
 from screenshot_tool.android_emulator_runtime import run_adb
+from screenshot_tool.device_hierarchy import (
+    TextNode,
+    extract_visible_text,
+    find_text_node,
+    matching_text_nodes,
+    parse_foreground_package,
+)
 from screenshot_tool.emulator_rotation import parse_display_rotation, parse_wm_size
 from screenshot_tool.live_input import TextMatch
 from screenshot_tool.live_types import LiveError
@@ -16,118 +20,12 @@ from screenshot_tool.live_types import LiveError
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _DEFAULT_SWIPE_DURATION_MS = 300
 _DUMP_PATH = "/sdcard/window_dump.xml"
-_ACTIVITY_PATTERN = re.compile(
-    r"ActivityRecord\{[^}]*?\bu\d+\s+([A-Za-z0-9_.]+)/[^\s}]+"
-)
-_BOUNDS_PATTERN = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 
 class CommandRunner(Protocol):
     """Subprocess interface used for text and binary adb commands."""
 
     def run(self, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]: ...
-
-
-@dataclass(frozen=True)
-class TextNode:
-    """Visible label and device-pixel center of one Android UI node."""
-
-    label: str
-    center: tuple[int, int]
-
-
-def parse_foreground_package(output: str) -> str | None:
-    """Extract the package from a resumed activity in ``dumpsys activity`` output."""
-    for line in output.splitlines():
-        if not any(
-            marker in line
-            for marker in ("topResumedActivity=", "mResumedActivity:", "ResumedActivity:")
-        ):
-            continue
-        match = _ACTIVITY_PATTERN.search(line)
-        if match is not None:
-            return match.group(1)
-    return None
-
-
-def extract_visible_text(xml: str) -> list[str]:
-    """Return unique text and accessibility labels in an Android UI hierarchy."""
-    try:
-        root = ET.fromstring(xml)
-    except ET.ParseError as error:
-        raise LiveError(f"Could not read Android UI hierarchy: {error}") from error
-
-    labels: list[str] = []
-    seen: set[str] = set()
-    for element in root.iter():
-        for label in (element.attrib.get("text", ""), element.attrib.get("content-desc", "")):
-            if label and label not in seen:
-                seen.add(label)
-                labels.append(label)
-    return labels
-
-
-def find_text_node(
-    xml: str,
-    text: str,
-    match: TextMatch | None,
-    index: int | None,
-) -> TextNode:
-    """Find one UI node by its text/content description and return its center."""
-    visible, matched = _matching_text_nodes(xml, text, match)
-
-    if index is not None:
-        if index >= len(matched):
-            raise LiveError(_not_found_message(text, visible))
-        return matched[index]
-    if not matched:
-        raise LiveError(_not_found_message(text, visible))
-    if len(matched) > 1:
-        labels = ", ".join(f'"{node.label}"' for node in matched[:10])
-        raise LiveError(f'Multiple Android UI nodes match "{text}": {labels}; provide index')
-    return matched[0]
-
-
-def _matching_text_nodes(
-    xml: str, text: str, match: TextMatch | None
-) -> tuple[list[tuple[str, tuple[int, int]]], list[TextNode]]:
-    """Return visible labels and matching nodes in Android hierarchy order."""
-    try:
-        root = ET.fromstring(xml)
-    except ET.ParseError as error:
-        raise LiveError(f"Could not read Android UI hierarchy: {error}") from error
-
-    visible: list[tuple[str, tuple[int, int]]] = []
-    matched: list[TextNode] = []
-    strategy = match or TextMatch.EXACT
-    for element in root.iter():
-        text_label = element.attrib.get("text", "")
-        content_description = element.attrib.get("content-desc", "")
-        label = text_label or content_description
-        if not label:
-            continue
-        bounds = _BOUNDS_PATTERN.fullmatch(element.attrib.get("bounds", ""))
-        if bounds is None:
-            continue
-        left, top, right, bottom = (int(value) for value in bounds.groups())
-        center = ((left + right) // 2, (top + bottom) // 2)
-        visible.append((label, center))
-        candidates = (text_label, content_description)
-        is_match = any(
-            candidate == text if strategy is TextMatch.EXACT else text in candidate
-            for candidate in candidates
-            if candidate
-        )
-        if is_match:
-            matched.append(TextNode(label, center))
-
-    return visible, matched
-
-
-def _not_found_message(text: str, visible: list[tuple[str, tuple[int, int]]]) -> str:
-    """Describe a missing label and the visible labels available to the caller."""
-    labels = ", ".join(f'"{label}"' for label, _ in visible[:10]) or "none"
-    return f'No Android UI node matches "{text}". Visible labels: {labels}'
 
 
 class DeviceScreen:
@@ -202,10 +100,20 @@ class DeviceScreen:
     def count_matching_text_nodes(self, text: str, match: TextMatch | None = None) -> int:
         """Count matching hierarchy nodes in screen order using tap_text's rules."""
         self._run("shell", "uiautomator", "dump", _DUMP_PATH)
-        _visible, matched = _matching_text_nodes(
+        _visible, matched = matching_text_nodes(
             self._run("exec-out", "cat", _DUMP_PATH), text, match
         )
         return len(matched)
+
+    def actionable_text_nodes(
+        self, text: str, match: TextMatch | None = None
+    ) -> list[TextNode]:
+        """Return matching nodes that can be tapped directly or through a clickable row."""
+        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
+        _visible, matched = matching_text_nodes(
+            self._run("exec-out", "cat", _DUMP_PATH), text, match
+        )
+        return [node for node in matched if node.actionable]
 
     def _point(self, point: tuple[float, float]) -> tuple[int, int]:
         width, height = parse_wm_size(self._run("shell", "wm", "size"))
