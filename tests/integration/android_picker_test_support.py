@@ -73,6 +73,7 @@ def workflow_mocks(
     download_labels: tuple[str, ...] = ("Download",),
     non_actionable_download_labels: tuple[str, ...] = (),
     download_hierarchy_xml: str | None = None,
+    initial_downloads: bool = False,
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
     screen.capture_png.return_value = b"\x89PNG\r\n\x1a\nimage"
@@ -125,6 +126,8 @@ def workflow_mocks(
         if before_tap:
             taps = taps[:-1]
         if not taps:
+            if initial_downloads and download_hierarchy_xml is not None:
+                return ["Show roots", *extract_visible_text(fixture_hierarchy())]
             return ["Show roots"]
         label = taps[-1].args[0]
         index = taps[-1].kwargs.get("index")

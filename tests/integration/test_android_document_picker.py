@@ -140,6 +140,27 @@ def test_picker_rejects_download_headings_and_selects_fixture_folder(
     _assert_cleanup(runner, emulator)
 
 
+def test_picker_opens_unique_fixture_from_initial_downloads_listing(tmp_path: Path):
+    runner = FakeCommandRunner()
+    emulator, screen = _workflow_mocks(
+        runner,
+        download_hierarchy_xml=_downloads_fixture_hierarchy(),
+        initial_downloads=True,
+    )
+
+    picker_image, result_image = _run_picker(tmp_path, runner, emulator)
+
+    assert picker_image.read_bytes().startswith(b"\x89PNG")
+    assert result_image.read_bytes().startswith(b"\x89PNG")
+    assert screen.capture_png.call_count == 2
+    labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
+    assert len(labels) == 2
+    assert labels[0].startswith("screenshot-tool-visual-")
+    assert labels[1] == "sample.txt"
+    _assert_document_read(runner, screen)
+    _assert_cleanup(runner, emulator)
+
+
 def test_picker_reports_indistinguishable_download_headings_without_tapping(
     tmp_path: Path,
 ):
@@ -191,7 +212,9 @@ def test_picker_rejects_unsafe_fixture_folder_matches_and_cleans_up(
         )
 
     runner = FakeCommandRunner()
-    emulator, screen = _workflow_mocks(runner, download_hierarchy_xml=hierarchy)
+    emulator, screen = _workflow_mocks(
+        runner, download_hierarchy_xml=hierarchy, initial_downloads=True
+    )
 
     with pytest.raises(LiveError, match="fixture folder"):
         _run_picker(tmp_path, runner, emulator)
@@ -202,6 +225,7 @@ def test_picker_rejects_unsafe_fixture_folder_matches_and_cleans_up(
         if tap.args[0].startswith("screenshot-tool-visual-")
     ]
     assert selected_folder_labels == []
+    assert [tap.args[0] for tap in screen.tap_text.call_args_list] == []
     _assert_cleanup(runner, emulator)
 
 
