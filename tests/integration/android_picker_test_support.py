@@ -20,11 +20,16 @@ from screenshot_tool.live_types import LiveError
 class FakeCommandRunner:
     """Record host and adb invocations while creating the caller APK on build."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fail_fixture_diagnostics: bool = False) -> None:
         self.commands: list[list[str]] = []
+        self.fail_fixture_diagnostics = fail_fixture_diagnostics
 
     def run(self, args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         self.commands.append(args)
+        if self.fail_fixture_diagnostics and (
+            "ls" in args or ("cat" in args and args[-1].endswith("/sample.txt"))
+        ):
+            raise subprocess.CalledProcessError(1, args, stderr="diagnostic failed")
         if args[0] == "gradle" or args[:3] == ["cmd", "/c", "gradle"]:
             app_root = Path(args[args.index("-p") + 1])
             apk = app_root / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk"
@@ -73,10 +78,13 @@ def workflow_mocks(
     download_labels: tuple[str, ...] = ("Download",),
     non_actionable_download_labels: tuple[str, ...] = (),
     download_hierarchy_xml: str | None = None,
+    provider_root_hierarchy_xml: str | None = None,
     initial_downloads: bool = False,
+    fixture_listing: tuple[str, ...] | None = None,
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
     screen.capture_png.return_value = b"\x89PNG\r\n\x1a\nimage"
+    screen.hierarchy_xml = MagicMock(return_value="<hierarchy />")
     screen.count_matching_text_nodes.return_value = provider_count
 
     def count_matching_text_nodes(label: str, match: TextMatch) -> int:
@@ -97,29 +105,42 @@ def workflow_mocks(
             "__FIXTURE_FOLDER__", Path(remote_directory).name
         )
 
-    def matching_download_nodes(label: str, match: TextMatch) -> list[object]:
-        from screenshot_tool.device_screen import TextNode
+    def provider_root_hierarchy() -> str:
+        if provider_root_hierarchy_xml is not None:
+            return provider_root_hierarchy_xml
+        fixture = (
+            Path(__file__).parent.parent
+            / "fixtures"
+            / "android_picker_shared_storage_hierarchy.xml"
+        )
+        return fixture.read_text(encoding="utf-8")
 
+    def current_nodes(label: str, match: TextMatch) -> list[object]:
         if match is not TextMatch.EXACT:
             return []
-        if download_hierarchy_xml is not None:
-            _visible, matches = matching_text_nodes(
-                fixture_hierarchy(), label, match
-            )
-            return matches
-        matches = [*non_actionable_download_labels, *download_labels]
-        return [
-            TextNode(
-                candidate,
-                (50, 70 + index * 50),
-                sum(previous == candidate for previous in matches[:index]),
-                index >= len(non_actionable_download_labels),
-            )
-            for index, candidate in enumerate(matches)
-            if candidate == label
-        ]
+        taps = screen.tap_text.call_args_list
+        last_label = taps[-1].args[0] if taps else None
+        if last_label == "Example App":
+            if taps[-1].kwargs.get("index") in failed_provider_indices:
+                return []
+            hierarchy = provider_root_hierarchy()
+        elif last_label in {"Download", "Downloads"}:
+            hierarchy = fixture_hierarchy()
+        elif last_label and last_label.startswith("screenshot-tool-visual-"):
+            if any(tap.args[0] == "Download" for tap in taps[:-1]):
+                return []
+            hierarchy = fixture_hierarchy()
+        elif initial_downloads and not taps:
+            hierarchy = fixture_hierarchy()
+        else:
+            hierarchy = provider_root_hierarchy()
+        _visible, matches = matching_text_nodes(hierarchy, label, match)
+        return matches
 
-    screen.matching_text_nodes.side_effect = matching_download_nodes
+    screen.matching_text_nodes.side_effect = current_nodes
+    screen.actionable_text_nodes.side_effect = lambda label, match: [
+        node for node in current_nodes(label, match) if node.actionable
+    ]
 
     def visible_text(*, before_tap: bool = False) -> list[str]:
         taps = screen.tap_text.call_args_list
@@ -136,13 +157,15 @@ def workflow_mocks(
         if label == "Example App":
             if index in failed_provider_indices:
                 return ["Show roots"]
-            if download_hierarchy_xml is not None:
-                return extract_visible_text(fixture_hierarchy())
-            return list(
-                dict.fromkeys((*non_actionable_download_labels, *download_labels))
-            )
+            if non_actionable_download_labels:
+                return list(non_actionable_download_labels)
+            return extract_visible_text(provider_root_hierarchy())
+        if label in {"Download", "Downloads"}:
+            return extract_visible_text(fixture_hierarchy())
         if label.startswith("screenshot-tool-visual-"):
-            return ["sample.txt"]
+            if any(tap.args[0] == "Download" for tap in taps[:-1]):
+                return list(fixture_listing) if fixture_listing is not None else ["sample.txt"]
+            return extract_visible_text(fixture_hierarchy())
         if label == "sample.txt":
             launch = next(command for command in runner.commands if "am" in command)
             content = launch[launch.index("--es") + 2]
