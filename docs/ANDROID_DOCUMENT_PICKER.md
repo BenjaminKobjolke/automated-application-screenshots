@@ -34,14 +34,11 @@ The workflow requires the named AVD and refuses a physical-device target. It che
 target package is already installed, then builds and installs only the test caller. The app under
 test is not reset or removed.
 
-If the picker already opens in `Download` or `Downloads`, the workflow treats those labels as the
-current-location headings and opens the uniquely named fixture directory directly. It taps that
-entry only when the hierarchy exposes exactly one actionable match; a missing, repeated, or
-non-actionable match fails without selecting an arbitrary item. When the picker opens elsewhere,
-the workflow uses `Show roots`, tries provider entries containing the configured label in screen
-order, and keeps the first that shows an exact `Download` or `Downloads` folder row. Android can
-expose the same label on a heading and on the folder row, so navigation ignores matching
-non-actionable labels and fails when the folder cannot be selected safely.
+The workflow always uses `Show roots` and tries provider entries containing the configured label
+in screen order. It continues only when the provider hierarchy exposes exactly one actionable
+`Download` or `Downloads` row, then selects the uniquely named fixture directory inside that
+folder. Android can expose the same label on a heading and on the folder row, so navigation ignores
+matching non-actionable labels and fails when the folder cannot be selected safely.
 
 ## Outputs and cleanup
 
@@ -52,6 +49,9 @@ The output directory receives:
 
 The caller exposes `DOCUMENT_READ_OK:<sha256>` as accessible text only when the URI can be read and
 its contents match the fixture. The command succeeds only when that exact result is visible.
+When the picker flow fails, the workflow also writes `picker-failure-hierarchy.xml` when the
+hierarchy can be read, and logs the remote fixture listing, `sample.txt` contents, and whether they
+match the expected run token before cleanup.
 Regardless of success or failure, cleanup removes only the unique
 `/sdcard/Download/screenshot-tool-visual-<run-id>` directory created for that run. Other Downloads
 content and the app under test are preserved. The emulator is stopped through the existing
