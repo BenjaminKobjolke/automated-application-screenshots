@@ -86,16 +86,18 @@ class DeviceScreen:
         self, text: str, match: TextMatch | None = None, index: int | None = None
     ) -> TextNode:
         """Tap a visible Android UI hierarchy label."""
-        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
-        xml = self._run("exec-out", "cat", _DUMP_PATH)
-        node = find_text_node(xml, text, match, index)
+        node = find_text_node(self.hierarchy_xml(), text, match, index)
         self._run("shell", "input", "tap", str(node.center[0]), str(node.center[1]))
         return node
 
+    def hierarchy_xml(self) -> str:
+        """Return the current Android UI hierarchy as XML."""
+        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
+        return self._run("exec-out", "cat", _DUMP_PATH)
+
     def visible_text(self) -> list[str]:
         """Read text and accessibility labels from the current Android UI hierarchy."""
-        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
-        return extract_visible_text(self._run("exec-out", "cat", _DUMP_PATH))
+        return extract_visible_text(self.hierarchy_xml())
 
     def count_matching_text_nodes(self, text: str, match: TextMatch | None = None) -> int:
         """Count matching hierarchy nodes in screen order using tap_text's rules."""
@@ -111,10 +113,7 @@ class DeviceScreen:
         self, text: str, match: TextMatch | None = None
     ) -> list[TextNode]:
         """Return every matching hierarchy node, including non-actionable context labels."""
-        self._run("shell", "uiautomator", "dump", _DUMP_PATH)
-        _visible, matched = matching_text_nodes(
-            self._run("exec-out", "cat", _DUMP_PATH), text, match
-        )
+        _visible, matched = matching_text_nodes(self.hierarchy_xml(), text, match)
         return matched
 
     def _point(self, point: tuple[float, float]) -> tuple[int, int]:

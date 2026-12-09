@@ -115,6 +115,41 @@ def _build_caller(runner: CommandRunner, app_root: Path, apk: Path) -> None:
     AppLogger.info("Android document-picker caller build completed")
 
 
+def _record_picker_failure(
+    screen: Any,
+    runner: CommandRunner,
+    adb: str,
+    serial: str,
+    remote_directory: str,
+    expected_text: str,
+    output: Path,
+) -> None:
+    """Record best-effort picker and fixture evidence before cleanup removes it."""
+    try:
+        (output / "picker-failure-hierarchy.xml").write_text(
+            screen.hierarchy_xml(), encoding="utf-8"
+        )
+    except (LiveError, OSError) as error:
+        AppLogger.info(f"Could not record picker failure hierarchy: {error}")
+
+    try:
+        listing = _run_adb(runner, adb, serial, "shell", "ls", "-la", remote_directory)
+        AppLogger.info(f"Remote fixture listing: {listing.stdout.strip() or 'empty'}")
+    except (LiveError, OSError) as error:
+        AppLogger.info(f"Could not record remote fixture listing: {error}")
+
+    try:
+        content = _run_adb(
+            runner, adb, serial, "shell", "cat", f"{remote_directory}/{_FIXTURE_FILENAME}"
+        ).stdout.strip()
+        AppLogger.info(
+            f"Remote fixture {_FIXTURE_FILENAME} content: {content or 'empty'}; "
+            f"matches expected: {content == expected_text}"
+        )
+    except (LiveError, OSError) as error:
+        AppLogger.info(f"Could not read remote fixture {_FIXTURE_FILENAME}: {error}")
+
+
 def run_document_picker(
     live: LiveSettings | None,
     target_package: str,
@@ -185,9 +220,15 @@ def run_document_picker(
             )
 
         screen = emulator.device_screen()
-        picker_png, result_png, visible = capture_picker_flow(
-            screen, provider_label, remote_directory
-        )
+        try:
+            picker_png, result_png, visible = capture_picker_flow(
+                screen, provider_label, remote_directory
+            )
+        except LiveError:
+            _record_picker_failure(
+                screen, runner, adb, serial, remote_directory, expected_text, output
+            )
+            raise
         picker_image.write_bytes(picker_png)
         result_image.write_bytes(result_png)
         if not result_matches_visible_text(visible, expected_text):

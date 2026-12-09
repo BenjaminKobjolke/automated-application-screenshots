@@ -5,7 +5,8 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from screenshot_tool.device_hierarchy import text_node_diagnostic
+from screenshot_tool.app_logger import AppLogger
+from screenshot_tool.device_hierarchy import TextNode, text_node_diagnostic
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_input import TextMatch
 from screenshot_tool.live_types import LiveError
@@ -15,6 +16,11 @@ RESULT_PREFIX = "DOCUMENT_READ_OK:"
 _RESULT_TIMEOUT_SECONDS = 30
 _PROVIDER_ROOT_TIMEOUT_SECONDS = 10
 _DOWNLOAD_FOLDER_LABELS = ("Download", "Downloads")
+
+
+def _labels_text(visible: list[str]) -> str:
+    """Format the short label sample included in picker diagnostics."""
+    return ", ".join(visible[:12]) or "none"
 
 
 class _VisibleTextTimeout(LiveError):
@@ -44,7 +50,7 @@ def _wait_for_result(screen: DeviceScreen) -> list[str]:
         or "DOCUMENT_READ_FAILED" in " ".join(visible),
         lambda visible: (
             "Caller did not report the selected document result within 30 seconds; "
-            f"visible labels: {', '.join(visible[:12]) or 'none'}"
+            f"visible labels: {_labels_text(visible)}"
         ),
     )
 
@@ -54,24 +60,42 @@ def _wait_for_label(screen: DeviceScreen, expected: str) -> None:
     _wait_for_visible_text(
         screen,
         lambda visible: any(expected in label for label in visible),
-        lambda _visible: f'Android picker did not show "{expected}" within 30 seconds',
+        lambda visible: (
+            f'Android picker did not show "{expected}" within 30 seconds; '
+            f"visible labels: {_labels_text(visible)}"
+        ),
     )
 
 
 def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
-    """Try duplicate provider rows in hierarchy order until Downloads is visible."""
+    """Open the first matching provider root with one actionable Download row."""
     count = screen.count_matching_text_nodes(provider_label, TextMatch.CONTAINS)
     for index in range(count):
         screen.tap_text(provider_label, TextMatch.CONTAINS, index=index)
+        download_rows: list[TextNode] = []
+
+        def has_one_download_row(_visible: list[str]) -> bool:
+            rows = [
+                node
+                for label in _DOWNLOAD_FOLDER_LABELS
+                for node in screen.actionable_text_nodes(label, TextMatch.EXACT)
+            ]
+            if len(rows) != 1:
+                return False
+            download_rows[:] = rows
+            return True
+
         try:
             _wait_for_visible_text(
                 screen,
-                lambda visible: any(
-                    label in _DOWNLOAD_FOLDER_LABELS for label in visible
+                has_one_download_row,
+                lambda _visible: (
+                    "Provider root did not show one actionable Download or Downloads row"
                 ),
-                lambda _visible: "Provider root did not show Download or Downloads",
                 timeout=_PROVIDER_ROOT_TIMEOUT_SECONDS,
             )
+            row = download_rows[0]
+            screen.tap_text(row.label, TextMatch.EXACT, index=row.index)
             return
         except _VisibleTextTimeout:
             if index + 1 < count:
@@ -79,7 +103,7 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
                 _wait_for_label(screen, provider_label)
 
     visible = screen.visible_text()
-    labels = ", ".join(visible[:12]) or "none"
+    labels = _labels_text(visible)
     raise LiveError(
         f'No "{provider_label}" entry showed Download or Downloads '
         f"after trying {count} entries. "
@@ -92,7 +116,7 @@ def _select_fixture_folder(screen: DeviceScreen, folder_name: str) -> None:
     visible = screen.visible_text()
     matching_nodes = screen.matching_text_nodes(folder_name, TextMatch.EXACT)
     if len(matching_nodes) != 1 or not matching_nodes[0].actionable:
-        labels = ", ".join(visible[:12]) or "none"
+        labels = _labels_text(visible)
         candidates = "; ".join(
             text_node_diagnostic(node) for node in matching_nodes[:10]
         ) or "none"
@@ -117,12 +141,11 @@ def capture_picker_flow(
     _wait_for_label(screen, "Show roots")
     picker_image = screen.capture_png()
     folder_name = remote_directory.rsplit("/", 1)[-1]
-    initial_visible = screen.visible_text()
-    if not any(label in _DOWNLOAD_FOLDER_LABELS for label in initial_visible):
-        screen.tap_text("Show roots", TextMatch.CONTAINS)
-        _wait_for_label(screen, provider_label)
-        _open_provider_root(screen, provider_label)
+    screen.tap_text("Show roots", TextMatch.CONTAINS)
+    _wait_for_label(screen, provider_label)
+    _open_provider_root(screen, provider_label)
     _select_fixture_folder(screen, folder_name)
+    AppLogger.info(f"Picker after fixture folder tap: {_labels_text(screen.visible_text())}")
     _wait_for_label(screen, FIXTURE_FILENAME)
     screen.tap_text(FIXTURE_FILENAME, TextMatch.EXACT)
     visible = _wait_for_result(screen)
