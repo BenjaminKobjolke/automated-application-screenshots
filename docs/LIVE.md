@@ -63,7 +63,8 @@ The process reads one JSON object per line from stdin and writes exactly one JSO
 {"command":"home","id":11}
 {"command":"shot","out":"output/android-home.png","id":12}
 {"command":"reset","app_settings":{"demo_account_token":"recipient"},"id":13}
-{"command":"stop","id":14}
+{"command":"reattach","id":14}
+{"command":"stop","id":15}
 ```
 
 `start` launches the app and resets it. `screens` returns the connector's screen registry. `shot` navigates to the requested screen and saves its PNG to `out`. It accepts optional `theme` (`dark` or `light`), `section` (a non-empty key registered for that screen), `full` (`true` for a stitched full-length PNG), `record_id` (an integer id for the record the screen opens, such as a todo id; only for screens whose `screens` entry has `record_id`), `language` (a UI language code such as `de` or `en-US`, passed to the app's prepare callback on `navigate`), and `orientation` (`portrait` or `landscape`, Android only). Orientation is restored after each shot, and natural tablet orientation is handled automatically. For example:
@@ -100,6 +101,8 @@ Before `start`, commands other than `stop` return `{"ok":false,"error":"not star
 `tap_text` requires a non-empty `text`. It matches exactly by default; set `match` to `contains` for a substring match. `index` optionally selects a zero-based match when more than one item matches. If no item matches, or several match without an index, the connector error names the candidates. `tap_key` requires a non-empty `key` matching a widget's `ValueKey<String>`. `type_text` requires non-empty `text` and types into the focused field; optional `field` first focuses a field by its label or hint. `press_key` requires one of `enter`, `tab`, `shift_tab`, `escape`, `backspace`, `arrow_up`, `arrow_down`, `arrow_left` or `arrow_right`.
 
 `reset` sends the app's existing reset command. `app_settings` is optional and must be an object when supplied. Supplying it replaces the session's current settings; omitting it reapplies those settings. The replacement also applies after a hot restart or relaunch. A successful reset replies `{"ok":true,"command":"reset"}` (and echoes `id` when provided).
+
+`reattach` brings the app connection back after something outside the tool killed the app, for example `adb shell am force-stop <package>` or revoking a runtime permission with `pm revoke`. While Flutter is still running, it first sends the app a `list_screens` probe with a 10-second limit. When the app answers, nothing else happens and the reply is `{"ok":true,"command":"reattach","result":"connected"}`, so a reattach on a live app is a cheap no-op. When Flutter has exited, or the probe finds the app connection closed or silent, the tool stops the leftover Flutter process and starts the config's `flutter` command again on the same device, accepts the new app connection and sends the connector `reset`, then replies `{"ok":true,"command":"reattach","result":"relaunched"}`. A failure replies `{"ok":false,"command":"reattach","error":"...","output":"..."}` with the Flutter output. Reattach never clears app data, uninstalls, or grants or revokes permissions; `flutter run` installs only when the build changed, and then updates the app in place, so app data and runtime permission state survive. After a relaunch the connector `reset` is re-sent with the session's current `app_settings` (the config's, or the last `reset` replacement); it is not sent when the app was still connected. What that reset changes is decided by the app's prepare callback. The config's `flutter` command, including any wrapper script it names, runs again, so wrapper side effects repeat. Reattach does not restart or re-check the Android emulator.
 
 Successful replies use the connector's event and are returned to the CLI as `ok:true`: `read_text` includes `entries`; `tap_text` and `type_text` include `text`; `tap_key` and `press_key` include `key`. A connector `error` event becomes `ok:false` with its message, and the live session remains available for another command.
 
@@ -186,6 +189,7 @@ Any operation can reply with the existing `error` event and a message. After a h
 - **Windows screenshots fail on a locked or minimized desktop:** unlock the desktop, restore the app window, then request the screenshot again.
 - **Hot reload reports a compile error:** fix the reported Dart error and send `reload` again. If reload cannot update the app, the tool attempts a hot restart or relaunch.
 - **Reload reports `unresponsive`:** the app froze (for example, an Android ANR); this is not a code error. Check the emulator log, then send `reload` to relaunch or send `stop` and `start` again.
+- **`Flutter process exited while waiting for the app`:** the app was killed outside the tool; send `reattach`.
 - **Timed out waiting for `theme_set`:** the connector does not support theme switching yet. Update it to handle `set_theme` and reply with `theme_set`; older connectors ignore this command and the tool waits up to 60 seconds.
 
 Live mode is separate from `--demo`: it does not record video or run scripted demo steps. Existing demo and network modes continue to use their existing commands.
@@ -201,8 +205,11 @@ uv run screenshot-tool --live-send path/to/session '{"command":"tap_text","text"
 uv run screenshot-tool --live-send path/to/session '{"command":"home"}'
 uv run screenshot-tool --live-send path/to/session '{"command":"shot","out":"C:/temp/android-home.png"}'
 uv run screenshot-tool --live-send path/to/session '{"command":"shot","out":"C:/temp/current.png"}'
+uv run screenshot-tool --live-send path/to/session '{"command":"reattach"}'
 uv run screenshot-tool --live-stop path/to/session
 ```
+
+`reattach` is the way back after something outside the tool killed the app (for example `adb shell am force-stop <package>` or `pm revoke`): it keeps the same session folder, and later `--live-send` calls work again. It replies `{"ok":true,"command":"reattach","result":"connected"}` when the app was still alive and `{"ok":true,"command":"reattach","result":"relaunched"}` after a relaunch, and returns within the session's start reply budget (`4 × start_timeout + 60` seconds on Android). The exit codes are the same as for every `--live-send` below. See [reattach](#reading-and-acting-on-text) for what a relaunch keeps.
 
 Each `--live-send` call accepts any live JSON command, including `shot` with `out`, and prints one JSON response. Use an absolute screenshot output path: a relative `out` is resolved from the background process's working directory, which is the directory from which `--live-start` was called.
 

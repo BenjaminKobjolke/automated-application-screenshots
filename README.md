@@ -139,7 +139,7 @@ Apps without a desktop window run on a phone or emulator, connect to the tool ov
 
 ### Live mode
 
-For fast Flutter UI iteration, configure a `live` section and run `screenshot-tool --live`. The tool starts Flutter once and accepts `start`, `reload`, `screens`, `shot`, `gesture`, `read_text`, `tap_text`, `tap_key`, `type_text`, `press_key`, `reset`, and `stop` JSON commands on stdin. On Android emulators, it also captures and drives system windows such as folder pickers directly through the device. For one-shot control, use `--live-start`, `--live-send`, and `--live-stop` with a session folder; detached sessions also support Android emulators. See [docs/LIVE.md](docs/LIVE.md) for the protocol and target setup. To exercise another app opening a document through Android's system picker, see [docs/ANDROID_DOCUMENT_PICKER.md](docs/ANDROID_DOCUMENT_PICKER.md).
+For fast Flutter UI iteration, configure a `live` section and run `screenshot-tool --live`. The tool starts Flutter once and accepts `start`, `reload`, `screens`, `shot`, `gesture`, `read_text`, `tap_text`, `tap_key`, `type_text`, `press_key`, `reset`, `reattach`, and `stop` JSON commands on stdin. On Android emulators, it also captures and drives system windows such as folder pickers directly through the device. For one-shot control, use `--live-start`, `--live-send`, and `--live-stop` with a session folder; detached sessions also support Android emulators. See [docs/LIVE.md](docs/LIVE.md) for the protocol and target setup. To exercise another app opening a document through Android's system picker, see [docs/ANDROID_DOCUMENT_PICKER.md](docs/ANDROID_DOCUMENT_PICKER.md).
 
 ### Multi-language demos
 
