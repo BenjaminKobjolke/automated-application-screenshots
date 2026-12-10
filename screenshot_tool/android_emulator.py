@@ -43,9 +43,13 @@ class AndroidEmulator:
         self._reversed_port: int | None = None
         self._logs = EmulatorLogs(log_dir, runner) if log_dir is not None else None
 
+    def device_states(self, timeout: float | None = None) -> dict[str, str]:
+        """Return every Android emulator serial reported by adb with its state."""
+        return emulator_runtime.adb_device_states(self._runner, self.adb_path(), timeout)
+
     def running_serials(self, timeout: float | None = None) -> list[str]:
         """Return online Android emulator serials reported by adb."""
-        return emulator_runtime.running_serials(self._runner, self.adb_path(), timeout)
+        return emulator_runtime.online_serials(self.device_states(timeout))
 
     def ensure(
         self, avd: str | None, headless: bool, timeout: float, gpu: str | None = None
@@ -154,7 +158,7 @@ class AndroidEmulator:
         return emulator_runtime.wait_for_serial(
             self._process,
             timeout,
-            lambda remaining: self.running_serials(remaining),
+            lambda remaining: self.device_states(remaining),
             ignore,
         )
 

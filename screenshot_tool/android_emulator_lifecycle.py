@@ -36,6 +36,8 @@ class EmulatorLifecycleHost(Protocol):
     _has_saved_stay_on: bool
     _logs: Any
 
+    def device_states(self, timeout: float | None = None) -> dict[str, str]: ...
+
     def running_serials(self, timeout: float | None = None) -> list[str]: ...
 
     def avd_name(self, serial: str) -> str: ...
@@ -61,7 +63,10 @@ def ensure_emulator(
     gpu: str | None = None,
 ) -> str:
     """Reuse an online emulator or launch the requested AVD and await boot."""
-    existing = host.running_serials(min(timeout, emulator_runtime.ADB_TIMEOUT_SECONDS))
+    states = host.device_states(min(timeout, emulator_runtime.ADB_TIMEOUT_SECONDS))
+    existing = emulator_runtime.online_serials(states)
+    # Every listed serial, unauthorized ones included, belongs to an emulator we did not launch.
+    listed = set(states)
     owned_serial = host._serial
     if avd is None:
         if existing:
@@ -89,6 +94,7 @@ def ensure_emulator(
             )
             host._serial = None
             existing.remove(serial)
+            listed.discard(serial)
         else:
             host._keep_awake(serial)
             if host._logs is not None:
@@ -108,7 +114,7 @@ def ensure_emulator(
         output = host._logs.open_emulator_output() if host._logs is not None else subprocess.DEVNULL
         host._process = host._runner.Popen(command, stdout=output, stderr=output)
         host._owns_emulator = True
-        host._serial = host._wait_for_serial(timeout, ignore=set(existing))
+        host._serial = host._wait_for_serial(timeout, ignore=listed)
 
     host._wait_for_boot(host._serial, timeout)
     host._keep_awake(host._serial)
