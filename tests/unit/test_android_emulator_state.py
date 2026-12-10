@@ -61,7 +61,7 @@ def test_logcat_stops_without_shutting_down_reused_emulator(tmp_path, monkeypatc
     logcat_process.poll.return_value = None
     runner.Popen.return_value = logcat_process
     emulator = AndroidEmulator(runner=runner, log_dir=tmp_path / "session")
-    emulator.running_serials = MagicMock(return_value=["emulator-5554"])
+    emulator.device_states = MagicMock(return_value={"emulator-5554": "device"})
     emulator.avd_name = MagicMock(return_value="Pixel_9")
     emulator._wait_for_boot = MagicMock()
     emulator._keep_awake = MagicMock()

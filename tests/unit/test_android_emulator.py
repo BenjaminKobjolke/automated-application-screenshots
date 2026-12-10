@@ -49,12 +49,12 @@ def test_running_serials_uses_finite_default_timeout(tmp_path: Path):
 def test_wait_for_serial_bounds_each_adb_discovery_by_remaining_deadline():
     observed_timeouts: list[float] = []
 
-    def list_serials(timeout: float) -> list[str]:
+    def list_states(timeout: float) -> dict[str, str]:
         observed_timeouts.append(timeout)
-        return []
+        return {}
 
     with pytest.raises(TimeoutError, match="did not connect"):
-        android_emulator_runtime.wait_for_serial(None, 0.01, list_serials)
+        android_emulator_runtime.wait_for_serial(None, 0.01, list_states)
 
     assert observed_timeouts
     assert 0 < observed_timeouts[0] <= 0.01

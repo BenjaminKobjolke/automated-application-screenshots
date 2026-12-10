@@ -22,5 +22,7 @@ def env_with_sdk(sdk: Path) -> dict[str, str]:
     return {"PATH": "", "ANDROID_HOME": str(sdk)}
 
 
-def completed(stdout: str = "", returncode: int = 0) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr="")
+def completed(
+    stdout: str = "", returncode: int = 0, stderr: str = ""
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
