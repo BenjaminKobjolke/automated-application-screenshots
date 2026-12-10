@@ -20,8 +20,8 @@ from .live_session_workflows import (
     reattach_session,
     relaunch_session,
     reload_session,
+    start_flutter_app,
     track_app_package,
-    wait_for_app_start,
 )
 from .live_system_window import SystemWindow
 from .live_types import (
@@ -83,8 +83,7 @@ class LiveSession:
             else:
                 self._device = device_id(self.settings.target)
             prepare_device(self.settings, self.emulator)
-            self.daemon.start(self._device)
-            wait_for_app_start(self.daemon, self.settings)
+            start_flutter_app(self.daemon, self.settings, self._device)
             self.app_link.accept_and_reset(self.settings, float(self.settings.start_timeout))
             self._track_app_package()
             self._started = True

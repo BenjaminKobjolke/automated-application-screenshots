@@ -28,6 +28,8 @@ from .live_types import (
 
 _EXIT_GRACE_SECONDS = 0.5
 _UNRESPONSIVE_MESSAGE = "Flutter app stopped responding to hot reload and hot restart"
+_START_TIMEOUT_MESSAGE = "Flutter did not report app.started before timeout"
+_START_EXITED_MESSAGE = "Flutter exited before reporting app.started"
 
 
 class LiveSessionWorkflowHost(Protocol):
@@ -83,8 +85,7 @@ def relaunch_session(session: LiveSessionWorkflowHost, previous_output: str) -> 
     try:
         assert session._device is not None
         prepare_device(session.settings, session.emulator)
-        session.daemon.start(session._device)
-        wait_for_app_start(session.daemon, session.settings)
+        start_flutter_app(session.daemon, session.settings, session._device)
         session.app_link.accept_and_reset(session.settings, float(session.settings.start_timeout))
         session._track_app_package()
     except Exception as error:
@@ -130,10 +131,34 @@ def _wait_for_daemon_exit(is_running: Callable[[], bool]) -> bool:
     return not is_running()
 
 
-def wait_for_app_start(daemon: FlutterDaemon, settings: LiveSettings) -> None:
-    """Wait until Flutter reports that the app started."""
-    if not daemon.wait_for_started(float(settings.start_timeout)):
-        raise LiveError("Flutter did not report app.started before timeout", daemon.output)
+def start_flutter_app(daemon: FlutterDaemon, settings: LiveSettings, device: str) -> None:
+    """Start Flutter and wait for app.started, retrying once if Flutter exits early."""
+    deadline = time.monotonic() + float(settings.start_timeout)
+    daemon.start(device)
+    if _wait_for_started_or_timeout(daemon, deadline, ""):
+        return
+    output = daemon.output
+    if time.monotonic() < deadline:
+        AppLogger.warning("Flutter exited before reporting app.started; retrying the start once")
+        daemon.stop()
+        daemon.start(device)
+        if _wait_for_started_or_timeout(daemon, deadline, output):
+            return
+        output = _join_output(output, daemon.output)
+    raise LiveError(_START_EXITED_MESSAGE, output)
+
+
+def _wait_for_started_or_timeout(daemon: FlutterDaemon, deadline: float, earlier_output: str) -> bool:
+    """True once started; raise the timeout error while Flutter still runs; False when it exited."""
+    if daemon.wait_for_started(max(0.0, deadline - time.monotonic())):
+        return True
+    if daemon.is_running():
+        raise LiveError(_START_TIMEOUT_MESSAGE, _join_output(earlier_output, daemon.output))
+    return False
+
+
+def _join_output(earlier: str, current: str) -> str:
+    return f"{earlier}\n{current}" if earlier else current
 
 
 def prepare_device(settings: LiveSettings, emulator: AndroidEmulator | None) -> None:
