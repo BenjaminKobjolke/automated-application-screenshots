@@ -8,6 +8,8 @@ from unittest.mock import MagicMock
 from screenshot_tool.android_document_picker import run_document_picker
 from screenshot_tool.android_emulator import AndroidEmulator
 from screenshot_tool.device_hierarchy import (
+    HierarchyNodeContext,
+    TextNode,
     extract_visible_text,
     matching_text_nodes,
 )
@@ -15,6 +17,13 @@ from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_config import LiveSettings, LiveTarget
 from screenshot_tool.live_input import TextMatch
 from screenshot_tool.live_types import LiveError
+
+_ROOTS_LIST = HierarchyNodeContext(
+    "android.widget.ListView", "com.google.android.documentsui:id/roots_list", "", "", "false", ""
+)
+_APPS_ROW = HierarchyNodeContext(
+    "android.widget.LinearLayout", "com.google.android.documentsui:id/apps_row", "", "", "false", ""
+)
 
 
 class FakeCommandRunner:
@@ -86,25 +95,17 @@ def workflow_mocks(
     *,
     provider_count: int = 1,
     failed_provider_indices: tuple[int, ...] = (),
-    download_labels: tuple[str, ...] = ("Download",),
     non_actionable_download_labels: tuple[str, ...] = (),
     download_hierarchy_xml: str | None = None,
     provider_root_hierarchy_xml: str | None = None,
     initial_downloads: bool = False,
     initial_download_hierarchy_xml: str | None = None,
     fixture_listing: tuple[str, ...] | None = None,
+    covered_provider_chip: bool = False,
 ) -> tuple[MagicMock, MagicMock]:
     screen = MagicMock(spec=DeviceScreen)
     screen.capture_png.return_value = b"\x89PNG\r\n\x1a\nimage"
     screen.hierarchy_xml = MagicMock(return_value="<hierarchy />")
-    screen.count_matching_text_nodes.return_value = provider_count
-
-    def count_matching_text_nodes(label: str, match: TextMatch) -> int:
-        if match is TextMatch.EXACT and label in {"Download", "Downloads"}:
-            return download_labels.count(label)
-        return provider_count
-
-    screen.count_matching_text_nodes.side_effect = count_matching_text_nodes
 
     def fixture_hierarchy() -> str:
         assert download_hierarchy_xml is not None
@@ -125,11 +126,21 @@ def workflow_mocks(
         )
         return fixture.read_text(encoding="utf-8")
 
-    def current_nodes(label: str, match: TextMatch) -> list[object]:
-        if match is not TextMatch.EXACT:
-            return []
+    def provider_entries(label: str) -> list[TextNode]:
+        # Android 36 shows an app chip with the provider name behind the open roots drawer.
+        contexts = ([_APPS_ROW] if covered_provider_chip else []) + [_ROOTS_LIST] * provider_count
+        return [
+            TextNode(label, (0, 0), index, True, (context,))
+            for index, context in enumerate(contexts)
+        ]
+
+    def current_nodes(label: str, match: TextMatch) -> list[TextNode]:
         taps = screen.tap_text.call_args_list
         last_label = taps[-1].args[0] if taps else None
+        if match is not TextMatch.EXACT:
+            if label == "Example App" and last_label == "Show roots":
+                return provider_entries(label)
+            return []
         if last_label == "Example App":
             if taps[-1].kwargs.get("index") in failed_provider_indices:
                 return []
@@ -175,6 +186,8 @@ def workflow_mocks(
         if label.startswith("screenshot-tool-visual-"):
             if fixture_listing is not None:
                 return list(fixture_listing)
+            if not any(tap.args[0] == "Download" for tap in taps[:-1]):
+                return extract_visible_text(fixture_hierarchy())
             return ["sample.txt"]
         if label == "sample.txt":
             launch = next(command for command in runner.commands if "am" in command)

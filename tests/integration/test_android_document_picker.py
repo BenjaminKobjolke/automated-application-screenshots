@@ -9,6 +9,9 @@ from screenshot_tool.live_types import LiveError
 from tests.integration.android_picker_hierarchy_fixtures import (
     downloads_fixture_hierarchy as _downloads_fixture_hierarchy,
 )
+from tests.integration.android_picker_hierarchy_fixtures import (
+    downloads_headings_hierarchy as _downloads_headings_hierarchy,
+)
 from tests.integration.android_picker_test_support import (
     FakeCommandRunner,
 )
@@ -161,12 +164,18 @@ def test_picker_opens_provider_download_and_selects_fixture_folder(
     _assert_cleanup(runner, emulator)
 
 
-def test_picker_opens_fixture_from_initial_android_downloads_listing(tmp_path: Path):
+@pytest.mark.parametrize("fixture_visible", [True, False])
+def test_picker_ignores_initial_android_downloads_listing(
+    tmp_path: Path, fixture_visible: bool
+):
     runner = FakeCommandRunner()
     emulator, screen = _workflow_mocks(
         runner,
         download_hierarchy_xml=_downloads_fixture_hierarchy(),
         initial_downloads=True,
+        initial_download_hierarchy_xml=None
+        if fixture_visible
+        else _downloads_headings_hierarchy(),
     )
 
     picker_image, result_image = _run_picker(tmp_path, runner, emulator)
@@ -175,9 +184,8 @@ def test_picker_opens_fixture_from_initial_android_downloads_listing(tmp_path: P
     assert result_image.read_bytes().startswith(b"\x89PNG")
     assert screen.capture_png.call_count == 2
     labels = [tap.args[0] for tap in screen.tap_text.call_args_list]
-    assert labels[0].startswith("screenshot-tool-visual-")
-    assert labels[1] == "sample.txt"
-    assert "Show roots" not in labels
-    assert "Example App" not in labels
+    assert labels[:3] == ["Show roots", "Example App", "Download"]
+    assert labels[3].startswith("screenshot-tool-visual-")
+    assert labels[4] == "sample.txt"
     _assert_document_read(runner, screen)
     _assert_cleanup(runner, emulator)
