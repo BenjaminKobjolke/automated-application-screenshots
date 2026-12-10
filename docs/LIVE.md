@@ -231,6 +231,8 @@ adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d <url>
 
 The start call waits up to `4 × start_timeout + 60` seconds for Android startup, Flutter, and the app reset. Android startup does not show the Windows idle countdown. If startup fails, the session stops any emulator it started and leaves no live session running. Set `headless: true` for an agent that does not need an emulator window. `adb` and `emulator` are found on PATH or in the configured Android SDK folders, as described under [configuration](#configure-an-app).
 
+An emulator the session started that adb lists as `unauthorized` for 60 seconds fails the start with `Android emulator <serial> is unauthorized in adb: approve 'Allow USB debugging' on the emulator screen once`. Tick **Always allow from this computer** when you approve it, so later starts pass. Emulators already listed before the launch, in any state, are ignored. A failing boot-completed query (`getprop sys.boot_completed`) while the emulator boots is retried until `start_timeout`.
+
 #### Reproducing a leftover app connection
 
 The Flutter connector makes one connection attempt loop that retries for up to three minutes after app launch. If the app already connected and the live tool later closes that connection, the connector does not reconnect. To reproduce a stale connection, first install and stop a live session, then launch the installed app again with no live listener. Its retry loop waits while the next `--live-start` opens the listener before building and installing the replacement app. The old app then connects to the new listener, and installation replaces that app; the live start must ignore the queued connection and accept the replacement app.
