@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from screenshot_tool.live_session import LiveSession, ReloadOutcome
+from screenshot_tool.live_session import LiveSession, ReattachOutcome, ReloadOutcome
 
 
 def test_reload_succeeds_without_reconnecting(live_session: LiveSession):
@@ -74,6 +74,23 @@ def test_relaunches_after_daemon_exits(live_session: LiveSession):
     control.write_text("exit")
 
     assert live_session.reload().outcome is ReloadOutcome.RELAUNCHED
+
+
+def test_reattach_on_running_app_keeps_flutter_process(live_session: LiveSession):
+    live_session.start()
+    pid = live_session.daemon._process.pid
+
+    assert live_session.reattach() is ReattachOutcome.CONNECTED
+    assert live_session.daemon._process.pid == pid
+
+
+def test_reattach_relaunches_after_flutter_process_is_killed(live_session: LiveSession):
+    live_session.start()
+    live_session.daemon._process.kill()
+    live_session.daemon._process.wait()
+
+    assert live_session.reattach() is ReattachOutcome.RELAUNCHED
+    assert live_session.screens()
 
 
 def test_stop_cleans_up_daemon_process(live_session: LiveSession):
