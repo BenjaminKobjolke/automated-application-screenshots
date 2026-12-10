@@ -39,6 +39,13 @@ class ReloadOutcome(Enum):
     FAILED = "failed"
 
 
+class ReattachOutcome(Enum):
+    """How a reattach brought the app connection back."""
+
+    CONNECTED = "connected"
+    RELAUNCHED = "relaunched"
+
+
 @dataclass(frozen=True)
 class ReloadResult:
     """Typed outcome returned by a live reload request."""

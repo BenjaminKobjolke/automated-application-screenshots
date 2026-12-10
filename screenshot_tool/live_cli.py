@@ -19,6 +19,8 @@ from .live_session import (
     ReloadOutcome,
 )
 
+_APP_STATE_COMMANDS = {LiveCommand.RESET, LiveCommand.REATTACH, LiveCommand.RELOAD}
+
 
 class LiveCLI:
     """Read JSON commands and write one JSON response for each input line."""
@@ -126,25 +128,8 @@ class LiveCLI:
             return {"ok": True, "device": device}
         if not self._started:
             raise LiveError("not started")
-        if command is LiveCommand.RESET:
-            app_settings = request.get("app_settings")
-            if "app_settings" in request and not isinstance(app_settings, dict):
-                raise ValueError("app_settings must be an object")
-            self._session.reset(app_settings if isinstance(app_settings, dict) else None)
-            return {"ok": True}
-        if command is LiveCommand.RELOAD:
-            result = self._session.reload()
-            succeeded = result.outcome not in {
-                ReloadOutcome.COMPILE_ERROR,
-                ReloadOutcome.UNRESPONSIVE,
-                ReloadOutcome.FAILED,
-            }
-            return {
-                "ok": succeeded,
-                "result": result.outcome.value,
-                "message": result.message,
-                "output": result.output,
-            }
+        if command in _APP_STATE_COMMANDS:
+            return self._execute_app_state(command, request)
         if command is LiveCommand.SCREENS:
             return {
                 "ok": True,
@@ -171,6 +156,31 @@ class LiveCLI:
             event = self._session.send_input(input_request)
             return _input_response(input_request, event.entries)
         raise ValueError(f"unknown command: {command.value}")
+
+    def _execute_app_state(
+        self, command: LiveCommand, request: dict[str, object]
+    ) -> dict[str, object]:
+        """Handle the commands that reset, reconnect or reload the running app."""
+        if command is LiveCommand.RESET:
+            app_settings = request.get("app_settings")
+            if "app_settings" in request and not isinstance(app_settings, dict):
+                raise ValueError("app_settings must be an object")
+            self._session.reset(app_settings if isinstance(app_settings, dict) else None)
+            return {"ok": True}
+        if command is LiveCommand.REATTACH:
+            return {"ok": True, "result": self._session.reattach().value}
+        result = self._session.reload()
+        succeeded = result.outcome not in {
+            ReloadOutcome.COMPILE_ERROR,
+            ReloadOutcome.UNRESPONSIVE,
+            ReloadOutcome.FAILED,
+        }
+        return {
+            "ok": succeeded,
+            "result": result.outcome.value,
+            "message": result.message,
+            "output": result.output,
+        }
 
     def _write(self, response: dict[str, object]) -> None:
         self._stdout.write(json.dumps(response, separators=(",", ":")) + "\n")

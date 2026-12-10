@@ -20,6 +20,7 @@ class LiveCommand(str, Enum):
     TAP_KEY = InputKind.TAP_KEY.value
     TYPE_TEXT = InputKind.TYPE_TEXT.value
     PRESS_KEY = InputKind.PRESS_KEY.value
+    REATTACH = "reattach"
     RESET = "reset"
     STOP = "stop"
 

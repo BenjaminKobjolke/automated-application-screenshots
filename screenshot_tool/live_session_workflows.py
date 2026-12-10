@@ -16,7 +16,9 @@ from .live_system_window import SystemWindow
 from .live_types import (
     LiveConnectionLost,
     LiveError,
+    LiveEventTimeout,
     LiveFlutterExited,
+    ReattachOutcome,
     ReloadOutcome,
     ReloadResult,
     ShotRequest,
@@ -94,6 +96,26 @@ def relaunch_session(session: LiveSessionWorkflowHost, previous_output: str) -> 
     return ReloadResult(ReloadOutcome.RELAUNCHED, "Flutter app relaunched")
 
 
+def relaunch_or_raise(session: LiveSessionWorkflowHost) -> None:
+    """Relaunch Flutter on the session's device, raising when it does not come back."""
+    result = session._relaunch(session.daemon.output)
+    if result.outcome is not ReloadOutcome.RELAUNCHED:
+        raise LiveError(result.message or "Flutter app could not be relaunched", result.output)
+
+
+def reattach_session(session: LiveSessionWorkflowHost, probe_timeout: float) -> ReattachOutcome:
+    """Keep a responsive app, otherwise relaunch Flutter on the same device."""
+    if session.daemon.is_running():
+        try:
+            session.app_link.request({"command": "list_screens"}, "screens", probe_timeout)
+            return ReattachOutcome.CONNECTED
+        except (LiveConnectionLost, LiveFlutterExited, LiveEventTimeout) as error:
+            AppLogger.warning(f"Reattach probe failed, relaunching Flutter: {error.message}")
+            session.daemon.stop()
+    relaunch_or_raise(session)
+    return ReattachOutcome.RELAUNCHED
+
+
 def new_output(previous: str, current: str) -> str:
     """Return only output added since a previous Flutter command."""
     if current.startswith(previous):
@@ -160,9 +182,7 @@ def recover_named_android_shot(
             session.settings.gpu,
         )
         session._device = device_id(session.settings.target, serial)
-        result = session._relaunch(session.daemon.output)
-        if result.outcome is not ReloadOutcome.RELAUNCHED:
-            raise LiveError(result.message or "Flutter app could not be relaunched", result.output)
+        relaunch_or_raise(session)
         return capture_shot(session.app_link, request, command_timeout)
     except Exception as recovery_error:
         state = session.emulator.device_state()

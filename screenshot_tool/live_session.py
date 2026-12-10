@@ -17,6 +17,7 @@ from .live_input import InputKind, InputRequest, build_input_payload
 from .live_session_capture import capture_session_shot
 from .live_session_workflows import (
     prepare_device,
+    reattach_session,
     relaunch_session,
     reload_session,
     track_app_package,
@@ -25,6 +26,7 @@ from .live_session_workflows import (
 from .live_system_window import SystemWindow
 from .live_types import (
     LiveError,
+    ReattachOutcome,
     ReloadOutcome,
     ReloadResult,
     ShotOrientation,
@@ -33,8 +35,9 @@ from .live_types import (
 )
 
 _COMMAND_TIMEOUT = 60.0
+_REATTACH_PROBE_TIMEOUT = 10.0
 
-__all__ = ["LiveError", "LiveSession", "ReloadOutcome", "ReloadResult",
+__all__ = ["LiveError", "LiveSession", "ReattachOutcome", "ReloadOutcome", "ReloadResult",
            "ShotOrientation", "ShotRequest", "ShotTheme"]
 
 
@@ -97,6 +100,11 @@ class LiveSession:
         """Hot reload, falling back to hot restart and then a new Flutter run."""
         self._require_started()
         return reload_session(self, _COMMAND_TIMEOUT)
+
+    def reattach(self) -> ReattachOutcome:
+        """Reconnect to the app, relaunching Flutter when its process was killed."""
+        self._require_started()
+        return reattach_session(self, _REATTACH_PROBE_TIMEOUT)
 
     def screens(self) -> tuple[ScreenInfo, ...]:
         """Ask the app for its registered screens."""
