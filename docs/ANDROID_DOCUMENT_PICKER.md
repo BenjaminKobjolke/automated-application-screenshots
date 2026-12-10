@@ -34,11 +34,11 @@ The workflow requires the named AVD and refuses a physical-device target. It che
 target package is already installed, then builds and installs only the test caller. The app under
 test is not reset or removed.
 
-When the picker starts in Downloads and shows the unique per-run fixture directory as one
-actionable row, the workflow opens that directory directly. If the fixture is absent from the
-initial listing, it uses `Show roots` and tries provider entries containing the configured label
-in screen order. It continues only when the provider hierarchy exposes exactly one actionable
-`Download` or `Downloads` row, then selects the uniquely named fixture directory inside that
+The workflow always opens `Show roots` and tries provider entries containing the configured label
+in screen order. It only counts rows of the roots drawer: Android 36 also shows the provider as an
+app chip on the screen behind the open drawer, and a tap on that chip lands on the drawer's own
+`Downloads` root. It continues only when the provider hierarchy exposes exactly one actionable
+`Download` or `Downloads` row outside the drawer, then selects the uniquely named fixture directory inside that
 folder. Android can expose the same label on a heading and on the folder row, so navigation ignores
 matching non-actionable labels and fails closed when the fixture match is duplicated or cannot be
 selected safely.
