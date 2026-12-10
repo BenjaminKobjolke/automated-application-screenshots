@@ -44,6 +44,21 @@ def connect_app(host: str, port: int) -> None:
     raise RuntimeError("fake app could not connect to the automation server")
 
 
+def consume_early_exit() -> bool:
+    """Count down FLUTTER_FAKE_EARLY_EXITS and report a DevFS disconnect while it is positive."""
+    counter_path = os.environ.get("FLUTTER_FAKE_EARLY_EXITS")
+    if not counter_path or not Path(counter_path).exists():
+        return False
+    remaining = int(Path(counter_path).read_text().strip() or "0")
+    if remaining <= 0:
+        return False
+    Path(counter_path).write_text(str(remaining - 1))
+    with OUTPUT_LOCK:
+        sys.stdout.write("Error initializing DevFS: DevFSException(Service disconnected, fake)\n")
+        sys.stdout.flush()
+    return True
+
+
 def run() -> None:
     prefix = "--dart-define=AUTOMATION_HOST="
     host_arg = next(item[len(prefix) :] for item in sys.argv if item.startswith(prefix))
@@ -54,6 +69,8 @@ def run() -> None:
         # Simulate a waiting app that connects just before Flutter reports its start.
         with socket.create_connection((loopback(host), port), timeout=1):
             pass
+    if consume_early_exit():
+        return
     emit({"event": "app.started", "params": {"appId": "fake-app"}})
     connect_app(host, port)
     for line in sys.stdin:
