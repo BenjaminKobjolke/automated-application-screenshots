@@ -16,6 +16,7 @@ RESULT_PREFIX = "DOCUMENT_READ_OK:"
 _RESULT_TIMEOUT_SECONDS = 30
 _PROVIDER_ROOT_TIMEOUT_SECONDS = 10
 _DOWNLOAD_FOLDER_LABELS = ("Download", "Downloads")
+_ROOTS_LIST_ID_SUFFIX = ":id/roots_list"
 
 
 def _labels_text(visible: list[str]) -> str:
@@ -67,11 +68,49 @@ def _wait_for_label(screen: DeviceScreen, expected: str) -> None:
     )
 
 
+def _in_roots_drawer(node: TextNode) -> bool:
+    return any(context.resource_id.endswith(_ROOTS_LIST_ID_SUFFIX) for context in node.ancestry)
+
+
+def _drawer_entries(screen: DeviceScreen, provider_label: str) -> list[TextNode]:
+    """Return provider rows in the roots drawer, not the app chips the open drawer covers."""
+    return [
+        node
+        for node in screen.matching_text_nodes(provider_label, TextMatch.CONTAINS)
+        if _in_roots_drawer(node)
+    ]
+
+
+def _wait_for_drawer_entries(screen: DeviceScreen, provider_label: str) -> list[TextNode]:
+    """Wait until the open roots drawer lists at least one provider row."""
+    entries: list[TextNode] = []
+
+    def has_entries(_visible: list[str], found: list[TextNode] = entries) -> bool:
+        found[:] = _drawer_entries(screen, provider_label)
+        return bool(found)
+
+    _wait_for_visible_text(
+        screen,
+        has_entries,
+        lambda visible: (
+            f'Android picker roots did not show "{provider_label}" within 30 seconds; '
+            f"visible labels: {_labels_text(visible)}"
+        ),
+    )
+    return entries
+
+
 def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
     """Open the first matching provider root with one actionable Download row."""
-    count = screen.count_matching_text_nodes(provider_label, TextMatch.CONTAINS)
-    for index in range(count):
-        screen.tap_text(provider_label, TextMatch.CONTAINS, index=index)
+    entries = _wait_for_drawer_entries(screen, provider_label)
+    count = len(entries)
+    for position in range(count):
+        if position:
+            screen.tap_text("Show roots", TextMatch.CONTAINS)
+            entries = _wait_for_drawer_entries(screen, provider_label)
+            if position >= len(entries):
+                break
+        screen.tap_text(provider_label, TextMatch.CONTAINS, index=entries[position].index)
         download_rows: list[TextNode] = []
 
         def has_one_download_row(
@@ -81,6 +120,8 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
                 node
                 for label in _DOWNLOAD_FOLDER_LABELS
                 for node in screen.actionable_text_nodes(label, TextMatch.EXACT)
+                # A closing drawer still lists Android's own Downloads root.
+                if not _in_roots_drawer(node)
             ]
             if len(matching_rows) != 1:
                 return False
@@ -100,9 +141,7 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
             screen.tap_text(row.label, TextMatch.EXACT, index=row.index)
             return
         except _VisibleTextTimeout:
-            if index + 1 < count:
-                screen.tap_text("Show roots", TextMatch.CONTAINS)
-                _wait_for_label(screen, provider_label)
+            continue
 
     visible = screen.visible_text()
     labels = _labels_text(visible)
@@ -113,14 +152,10 @@ def _open_provider_root(screen: DeviceScreen, provider_label: str) -> None:
     )
 
 
-def _select_fixture_folder(
-    screen: DeviceScreen, folder_name: str, *, allow_missing: bool = False
-) -> bool:
-    """Select the unique actionable fixture row, reporting whether it was present."""
+def _select_fixture_folder(screen: DeviceScreen, folder_name: str) -> None:
+    """Select the unique actionable fixture row or fail closed."""
     visible = screen.visible_text()
     matching_nodes = screen.matching_text_nodes(folder_name, TextMatch.EXACT)
-    if not matching_nodes and allow_missing:
-        return False
     if len(matching_nodes) != 1 or not matching_nodes[0].actionable:
         labels = _labels_text(visible)
         candidates = "; ".join(
@@ -138,7 +173,6 @@ def _select_fixture_folder(
 
     node = matching_nodes[0]
     screen.tap_text(folder_name, TextMatch.EXACT, index=node.index)
-    return True
 
 
 def capture_picker_flow(
@@ -148,11 +182,9 @@ def capture_picker_flow(
     _wait_for_label(screen, "Show roots")
     picker_image = screen.capture_png()
     folder_name = remote_directory.rsplit("/", 1)[-1]
-    if not _select_fixture_folder(screen, folder_name, allow_missing=True):
-        screen.tap_text("Show roots", TextMatch.CONTAINS)
-        _wait_for_label(screen, provider_label)
-        _open_provider_root(screen, provider_label)
-        _select_fixture_folder(screen, folder_name)
+    screen.tap_text("Show roots", TextMatch.CONTAINS)
+    _open_provider_root(screen, provider_label)
+    _select_fixture_folder(screen, folder_name)
     AppLogger.info(f"Picker after fixture folder tap: {_labels_text(screen.visible_text())}")
     _wait_for_label(screen, FIXTURE_FILENAME)
     screen.tap_text(FIXTURE_FILENAME, TextMatch.EXACT)
