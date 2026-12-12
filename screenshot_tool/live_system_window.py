@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from screenshot_tool.app_logger import AppLogger
 from screenshot_tool.android_device_lock import DeviceLockState
+from screenshot_tool.app_logger import AppLogger
 from screenshot_tool.demo_protocol import DemoEvent
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_gesture import GestureKind, GestureRequest

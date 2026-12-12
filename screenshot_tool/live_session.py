@@ -17,8 +17,8 @@ from .live_input import InputKind, InputRequest, build_input_payload
 from .live_session_capture import capture_session_shot
 from .live_session_workflows import (
     prepare_device,
-    refresh_emulator_after_flutter,
     reattach_session,
+    refresh_emulator_after_flutter,
     relaunch_session,
     reload_session,
     start_flutter_app,
