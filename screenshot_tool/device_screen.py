@@ -5,7 +5,12 @@ from __future__ import annotations
 import subprocess
 from typing import Any, Protocol
 
-from screenshot_tool.android_emulator_runtime import run_adb
+from screenshot_tool.android_device_lock import (
+    DeviceLockState,
+    observe_device_lock,
+    wake_and_dismiss,
+)
+from screenshot_tool.android_emulator_runtime import ADB_TIMEOUT_SECONDS, run_adb
 from screenshot_tool.device_hierarchy import (
     TextNode,
     extract_visible_text,
@@ -36,17 +41,27 @@ class DeviceScreen:
         self._adb = adb
         self._serial = serial
 
-    def foreground_package(self) -> str | None:
+    def foreground_package(self, timeout: float = ADB_TIMEOUT_SECONDS) -> str | None:
         """Return the package owning Android's resumed activity, when available."""
-        return parse_foreground_package(self._run("shell", "dumpsys", "activity", "activities"))
+        return parse_foreground_package(
+            self._run("shell", "dumpsys", "activity", "activities", timeout=timeout)
+        )
 
     def home(self) -> None:
         """Send Android Home to the selected device."""
         self._run("shell", "input", "keyevent", "KEYCODE_HOME")
 
-    def launch_app(self, package: str) -> None:
+    def launch_app(self, package: str, timeout: float = ADB_TIMEOUT_SECONDS) -> None:
         """Bring one known package to the foreground through Android's launcher."""
-        self._run("shell", "monkey", "-p", package, "1")
+        self._run("shell", "monkey", "-p", package, "1", timeout=timeout)
+
+    def device_lock_state(self, timeout: float = 5.0) -> DeviceLockState:
+        """Observe power and keyguard state independently of the foreground package."""
+        return observe_device_lock(self._runner, self._adb, self._serial, timeout)
+
+    def wake_and_dismiss(self, timeout: float = 30.0) -> None:
+        """Wake and dismiss keyguard on this screen's selected device."""
+        wake_and_dismiss(self._runner, self._adb, self._serial, timeout)
 
     def capture_png(self) -> bytes:
         """Capture the full device display as PNG bytes."""
@@ -124,7 +139,7 @@ class DeviceScreen:
         x, y = point
         return int(width * x), int(height * y)
 
-    def _run(self, *arguments: str) -> str:
+    def _run(self, *arguments: str, timeout: float = ADB_TIMEOUT_SECONDS) -> str:
         try:
             result = run_adb(
                 self._runner,
@@ -132,6 +147,7 @@ class DeviceScreen:
                 capture_output=True,
                 check=True,
                 text=True,
+                timeout=timeout,
             )
         except subprocess.CalledProcessError as error:
             raise _command_error(error) from error

@@ -12,6 +12,7 @@ from .app_logger import AppLogger
 from .flutter_daemon import FlutterDaemon
 from .live_app_link import _POLL_SECONDS, LiveAppLink
 from .live_config import LiveSettings, LiveTarget, device_id
+from .live_session_android_recovery import capture_named_android_shot
 from .live_system_window import SystemWindow
 from .live_types import (
     LiveConnectionLost,
@@ -40,6 +41,7 @@ class LiveSessionWorkflowHost(Protocol):
     app_link: LiveAppLink
     emulator: AndroidEmulator | None
     _device: str | None
+    _system_window: SystemWindow | None
 
     def _track_app_package(self) -> None: ...
 
@@ -86,6 +88,7 @@ def relaunch_session(session: LiveSessionWorkflowHost, previous_output: str) -> 
         assert session._device is not None
         prepare_device(session.settings, session.emulator)
         start_flutter_app(session.daemon, session.settings, session._device)
+        refresh_emulator_after_flutter(session.settings, session.emulator)
         session.app_link.accept_and_reset(session.settings, float(session.settings.start_timeout))
         session._track_app_package()
     except Exception as error:
@@ -168,6 +171,15 @@ def prepare_device(settings: LiveSettings, emulator: AndroidEmulator | None) -> 
         emulator.reverse_port(settings.port)
 
 
+def refresh_emulator_after_flutter(
+    settings: LiveSettings, emulator: AndroidEmulator | None
+) -> None:
+    """Wake the selected emulator after Flutter's potentially long startup."""
+    if settings.target is LiveTarget.ANDROID_EMULATOR:
+        assert emulator is not None
+        emulator.wake_and_dismiss()
+
+
 def capture_shot(app_link: LiveAppLink, request: ShotRequest, command_timeout: float) -> Path:
     """Ask the connected app to navigate and save the requested screenshot."""
     if request.theme is not None:
@@ -208,7 +220,7 @@ def recover_named_android_shot(
         )
         session._device = device_id(session.settings.target, serial)
         relaunch_or_raise(session)
-        return capture_shot(session.app_link, request, command_timeout)
+        return capture_named_android_shot(session, request, command_timeout, capture_shot)
     except Exception as recovery_error:
         state = session.emulator.device_state()
         raise LiveError(
@@ -224,6 +236,13 @@ def track_app_package(settings: LiveSettings, emulator: AndroidEmulator | None) 
     assert emulator is not None
     try:
         screen = emulator.device_screen()
+        lock_state = screen.device_lock_state()
+        if lock_state.locked is True:
+            AppLogger.warning(
+                "Android keyguard is still showing after Flutter startup; "
+                "not recording a package behind the lock screen"
+            )
+            return None
         app_package = screen.foreground_package()
     except Exception as error:
         AppLogger.warning(f"Could not record Android app package for system-window routing: {error}")

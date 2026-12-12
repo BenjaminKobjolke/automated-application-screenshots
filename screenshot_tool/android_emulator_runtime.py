@@ -19,11 +19,6 @@ _UNAUTHORIZED_STATE = "unauthorized"
 _ONLINE_STATE = "device"
 _PROCESS_STOP_TIMEOUT = 3.0
 _STAY_ON_SETTING = "stay_on_while_plugged_in"
-_WAKE_COMMANDS = (
-    ("svc", "power", "stayon", "true"),
-    ("input", "keyevent", "KEYCODE_WAKEUP"),
-    ("wm", "dismiss-keyguard"),
-)
 
 
 class CommandRunner(Protocol):
@@ -175,6 +170,14 @@ def wait_for_boot(runner: CommandRunner, adb: str, serial: str, timeout: float) 
 
 def keep_awake(runner: CommandRunner, adb: str, serial: str) -> str | None:
     """Keep the emulator awake and return its previous stay-on setting."""
+    saved_stay_on = read_stay_on_setting(runner, adb, serial)
+    set_stay_on(runner, adb, serial, True)
+    wake_and_dismiss(runner, adb, serial)
+    return saved_stay_on
+
+
+def read_stay_on_setting(runner: CommandRunner, adb: str, serial: str) -> str | None:
+    """Read the selected emulator's stay-on setting without changing it."""
     result = run_adb(
         runner,
         [adb, "-s", serial, "shell", "settings", "get", "global", _STAY_ON_SETTING],
@@ -183,15 +186,26 @@ def keep_awake(runner: CommandRunner, adb: str, serial: str) -> str | None:
         text=True,
     )
     saved_stay_on = result.stdout.strip()
-    for command in _WAKE_COMMANDS:
-        run_adb(
-            runner,
-            [adb, "-s", serial, "shell", *command],
-            capture_output=True,
-            check=True,
-            text=True,
-        )
     return None if saved_stay_on == "null" else saved_stay_on
+
+
+def set_stay_on(runner: CommandRunner, adb: str, serial: str, enabled: bool) -> None:
+    """Change only the selected emulator's stay-on setting."""
+    command = "true" if enabled else "false"
+    run_adb(
+        runner,
+        [adb, "-s", serial, "shell", "svc", "power", "stayon", command],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+
+
+def wake_and_dismiss(runner: CommandRunner, adb: str, serial: str) -> None:
+    """Repeat wake and keyguard dismissal without changing the saved setting."""
+    from screenshot_tool.android_device_lock import wake_and_dismiss as wake_device
+
+    wake_device(runner, adb, serial)
 
 
 def kill_process_tree(pid: int) -> None:

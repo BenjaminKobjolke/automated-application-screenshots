@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
+from screenshot_tool.android_device_lock import DeviceLockState
 from screenshot_tool.android_emulator_lifecycle import (
     CommandRunner,
     ensure_emulator,
@@ -150,6 +151,18 @@ class AndroidEmulator:
             raise RuntimeError("emulator is not started")
         return DeviceScreen(self._runner, self.adb_path(), self._serial)
 
+    def observe_device_lock(self, timeout: float = 5.0) -> DeviceLockState:
+        """Read power and keyguard state for the selected emulator."""
+        if self._serial is None:
+            raise RuntimeError("emulator is not started")
+        return self.device_screen().device_lock_state(timeout)
+
+    def wake_and_dismiss(self, timeout: float = 30.0) -> None:
+        """Wake and dismiss keyguard on the selected emulator."""
+        if self._serial is None:
+            raise RuntimeError("emulator is not started")
+        self.device_screen().wake_and_dismiss(timeout)
+
     def avd_name(self, serial: str) -> str:
         """Return the AVD name associated with an emulator serial, if known."""
         return emulator_runtime.avd_name(self._runner, self.adb_path(), serial)
@@ -180,8 +193,13 @@ class AndroidEmulator:
         emulator_runtime.wait_for_boot(self._runner, self.adb_path(), serial, timeout)
 
     def _keep_awake(self, serial: str) -> None:
-        self._saved_stay_on = emulator_runtime.keep_awake(self._runner, self.adb_path(), serial)
-        self._has_saved_stay_on = True
+        if not self._has_saved_stay_on:
+            self._saved_stay_on = emulator_runtime.read_stay_on_setting(
+                self._runner, self.adb_path(), serial
+            )
+            self._has_saved_stay_on = True
+        emulator_runtime.set_stay_on(self._runner, self.adb_path(), serial, True)
+        emulator_runtime.wake_and_dismiss(self._runner, self.adb_path(), serial)
 
     @staticmethod
     def _kill_process_tree(pid: int) -> None:

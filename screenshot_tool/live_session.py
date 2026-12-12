@@ -17,6 +17,7 @@ from .live_input import InputKind, InputRequest, build_input_payload
 from .live_session_capture import capture_session_shot
 from .live_session_workflows import (
     prepare_device,
+    refresh_emulator_after_flutter,
     reattach_session,
     relaunch_session,
     reload_session,
@@ -84,6 +85,7 @@ class LiveSession:
                 self._device = device_id(self.settings.target)
             prepare_device(self.settings, self.emulator)
             start_flutter_app(self.daemon, self.settings, self._device)
+            refresh_emulator_after_flutter(self.settings, self.emulator)
             self.app_link.accept_and_reset(self.settings, float(self.settings.start_timeout))
             self._track_app_package()
             self._started = True

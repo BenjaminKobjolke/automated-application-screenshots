@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from screenshot_tool.app_logger import AppLogger
+from screenshot_tool.android_device_lock import DeviceLockState
 from screenshot_tool.demo_protocol import DemoEvent
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.live_gesture import GestureKind, GestureRequest
@@ -29,6 +30,18 @@ class SystemWindow:
     def foreground_package(self) -> str | None:
         """Return the currently resumed Android package."""
         return self._screen.foreground_package()
+
+    def device_controls(self) -> DeviceScreen:
+        """Return controls bound to the session's selected Android device."""
+        return self._screen
+
+    def device_lock_state(self, timeout: float = 5.0) -> DeviceLockState:
+        """Observe the selected Android device's power and keyguard state."""
+        return self._screen.device_lock_state(timeout)
+
+    def wake_and_dismiss(self, timeout: float = 30.0) -> None:
+        """Wake and dismiss keyguard on the selected Android device."""
+        self._screen.wake_and_dismiss(timeout)
 
     def launch_app(self) -> None:
         """Ask Android to bring the tracked app package to the foreground."""
