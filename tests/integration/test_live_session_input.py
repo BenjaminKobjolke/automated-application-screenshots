@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from screenshot_tool.live_cli import LiveCLI
 from screenshot_tool.live_input import InputKind, parse_input_request
 from screenshot_tool.live_session import LiveError
 from screenshot_tool.live_types import ShotRequest
+from tests.fixtures.fake_visible_text import known_entries
 
 
 def test_live_input_commands_round_trip_and_record_actions(live_session, tmp_path: Path):
@@ -49,7 +51,7 @@ def test_read_text_returns_typed_known_entries_and_skips_unknown_kind(live_sessi
     event = live_session.send_input(parse_input_request(InputKind.READ_TEXT, {}))
 
     assert event.entries is not None
-    assert len(event.entries) == 4
+    assert len(event.entries) == 8
     assert event.entries[0].text == "Open details"
     assert event.entries[0].kind.value == "button"
     assert event.entries[1].text == "Welcome"
@@ -60,6 +62,30 @@ def test_read_text_returns_typed_known_entries_and_skips_unknown_kind(live_sessi
     assert event.entries[2].value == "Ada"
     assert event.entries[3].kind.value == "switch"
     assert event.entries[3].checked is False
+    assert [entry.kind.value for entry in event.entries[4:]] == ["checkbox"] * 4
+
+
+def test_read_text_cli_reply_preserves_checkbox_entries_and_existing_shapes(live_session):
+    cli = LiveCLI(live_session)
+    start = cli.respond('{"command":"start","id":"start-request"}')
+
+    assert start.response["ok"] is True
+    assert start.response["id"] == "start-request"
+
+    reply = cli.respond('{"command":"read_text","id":"checkbox-request"}')
+
+    assert reply.response["ok"] is True
+    assert reply.response["id"] == "checkbox-request"
+    entries = reply.response["entries"]
+    assert entries == known_entries(switch_checked=False)
+    checkboxes = [entry for entry in entries if entry["kind"] == "checkbox"]
+    assert [(entry["text"], entry.get("checked")) for entry in checkboxes] == [
+        ("Checked option", True),
+        ("Unchecked option", False),
+        ("Mixed option", None),
+        ("", True),
+    ]
+    assert "checked" not in checkboxes[2]
 
 
 def test_read_text_reports_switch_state_before_and_after_toggle(live_session):

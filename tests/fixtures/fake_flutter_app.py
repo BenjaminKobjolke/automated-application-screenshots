@@ -8,6 +8,8 @@ import os
 import socket
 from pathlib import Path
 
+from fake_visible_text import UNKNOWN_KIND_ENTRY, known_entries
+
 PNG = base64.b64encode(b"fake-png").decode("ascii")
 
 
@@ -94,35 +96,7 @@ def app_reader(connection: socket.socket) -> None:
                     event = {"event": "gestured", "kind": kind}
             elif name == "read_text":
                 actions.append("read_text")
-                entries: list[dict[str, object]] = [
-                    {
-                        "text": "Open details",
-                        "kind": "button",
-                        "enabled": True,
-                        "bounds": [0.1, 0.2, 0.8, 0.3],
-                    },
-                    {
-                        "text": "Welcome",
-                        "kind": "text",
-                        "enabled": True,
-                        "bounds": [0.1, 0.1, 0.8, 0.18],
-                    },
-                    {
-                        "text": "Name",
-                        "kind": "text_field",
-                        "enabled": True,
-                        "bounds": [0.1, 0.4, 0.9, 0.5],
-                        "label": "Name",
-                        "value": "Ada",
-                    },
-                    {
-                        "text": "Dual-pane browsing",
-                        "kind": "switch",
-                        "enabled": True,
-                        "bounds": [0.1, 0.6, 0.9, 0.7],
-                        "checked": switch_checked,
-                    },
-                ]
+                entries = known_entries(switch_checked)
                 if scrolled:
                     entries.append(
                         {
@@ -134,15 +108,7 @@ def app_reader(connection: socket.socket) -> None:
                     )
                 event = {
                     "event": "visible_text",
-                    "entries": entries
-                    + [
-                        {
-                            "text": "Future control",
-                            "kind": "future_control",
-                            "enabled": True,
-                            "bounds": [0.0, 0.0, 1.0, 1.0],
-                        }
-                    ],
+                    "entries": [*entries, UNKNOWN_KIND_ENTRY],
                 }
             elif name == "tap_text":
                 text = command["text"]
@@ -182,15 +148,9 @@ def app_reader(connection: socket.socket) -> None:
                     }
                     connection.sendall(json.dumps(event).encode() + b"\n")
                     continue
-                if (
-                    theme is None
-                    and section is None
-                    and record_id is None
-                    and language is None
-                    and not gestures
-                    and not actions
-                    and "full" not in command
-                ):
+                app_state = (theme, section, record_id, language, gestures, actions)
+                untouched = app_state == (None, None, None, None, [], [])
+                if untouched and "full" not in command:
                     png = PNG
                 else:
                     state = (
@@ -205,5 +165,3 @@ def app_reader(connection: socket.socket) -> None:
             else:
                 event = {"event": "error", "message": f"unknown command: {name}"}
             connection.sendall(json.dumps(event).encode() + b"\n")
-
-
