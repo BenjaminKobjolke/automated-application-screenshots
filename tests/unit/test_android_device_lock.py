@@ -1,0 +1,56 @@
+"""Android power and keyguard state parsing regressions."""
+
+import subprocess
+from unittest.mock import MagicMock
+
+from android_fakes import completed
+
+from screenshot_tool.android_device_lock import parse_device_lock_state
+from screenshot_tool.android_device_lock import wake_and_dismiss as wake_device
+
+
+def test_lock_observation_parses_awake_and_visible_keyguard():
+    state = parse_device_lock_state(
+        "mWakefulness=Awake\n", "mShowingLockscreen=true\nmKeyguardShowing=true\n"
+    )
+
+    assert state.awake is True
+    assert state.keyguard_showing is True
+    assert state.locked is True
+
+
+def test_lock_observation_preserves_unknown_fields():
+    state = parse_device_lock_state("power unavailable", "window policy unavailable")
+
+    assert state.awake is None
+    assert state.keyguard_showing is None
+    assert state.locked is None
+    assert "power unavailable" in (state.error or "")
+
+
+def test_lock_observation_does_not_call_missing_keyguard_fields_unlocked():
+    state = parse_device_lock_state("mWakefulness=Awake\n", "Window policy dump\n")
+
+    assert state.awake is True
+    assert state.keyguard_showing is None
+    assert state.locked is None
+
+
+def test_lock_observation_detects_sleep_without_keyguard():
+    state = parse_device_lock_state("mWakefulness=Asleep\n", "mShowingLockscreen=false\n")
+
+    assert state.awake is False
+    assert state.keyguard_showing is False
+    assert state.locked is True
+
+
+def test_repeated_wake_does_not_change_stay_on_setting():
+    runner = MagicMock(spec=subprocess)
+    runner.run.return_value = completed()
+
+    wake_device(runner, "adb", "emulator-5554")
+
+    assert [call.args[0] for call in runner.run.call_args_list] == [
+        ["adb", "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+        ["adb", "-s", "emulator-5554", "shell", "wm", "dismiss-keyguard"],
+    ]

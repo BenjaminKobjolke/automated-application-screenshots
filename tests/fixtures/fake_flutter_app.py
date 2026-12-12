@@ -174,6 +174,14 @@ def app_reader(connection: socket.socket) -> None:
                 actions.append(f"press_key:{key}")
                 event = {"event": "key_pressed", "key": key}
             elif name == "screenshot":
+                android_state = os.environ.get("FAKE_ANDROID_STATE")
+                if android_state and (Path(android_state) / "keyguard").exists():
+                    event = {
+                        "event": "error",
+                        "message": "app is in the background (lifecycle: paused)",
+                    }
+                    connection.sendall(json.dumps(event).encode() + b"\n")
+                    continue
                 if (
                     theme is None
                     and section is None

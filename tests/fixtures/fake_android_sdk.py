@@ -54,6 +54,7 @@ def _adb(args: list[str]) -> int:
         return 0
     serial = args[1]
     command = args[2:]
+    state = _state()
     if command == ["emu", "avd", "name"]:
         path = _running() / serial
         if path.exists():
@@ -64,7 +65,21 @@ def _adb(args: list[str]) -> int:
     elif command == ["shell", "getprop", "sys.boot_completed"]:
         print("1")
     elif len(command) == 5 and command[:2] == ["shell", "monkey"] and command[2] == "-p":
-        (_state() / "foreground").write_text(command[3], encoding="utf-8")
+        (state / "foreground").write_text(command[3], encoding="utf-8")
+    elif command == ["shell", "dumpsys", "power"]:
+        awake = not (state / "asleep").exists()
+        print(f"mWakefulness={'Awake' if awake else 'Asleep'}")
+    elif command == ["shell", "dumpsys", "window", "policy"]:
+        locked = (state / "keyguard").exists()
+        print(f"mShowingLockscreen={str(locked).lower()}")
+        print(f"mKeyguardShowing={str(locked).lower()}")
+    elif command == ["shell", "input", "keyevent", "KEYCODE_SLEEP"]:
+        (state / "asleep").touch()
+    elif command == ["shell", "input", "keyevent", "KEYCODE_WAKEUP"]:
+        (state / "asleep").unlink(missing_ok=True)
+    elif command == ["shell", "wm", "dismiss-keyguard"]:
+        if os.environ.get("FAKE_ANDROID_PERSISTENT_LOCK") != "1":
+            (state / "keyguard").unlink(missing_ok=True)
     elif command == ["shell", "dumpsys", "activity", "activities"]:
         foreground_file = _state() / "foreground"
         package = (

@@ -177,6 +177,67 @@ def test_android_named_shot_restores_app_after_screen_listing_and_focus_loss(
         stop(folder)
 
 
+def test_android_named_shot_recovers_from_sleeping_keyguard(tmp_path, monkeypatch):
+    state = install_fake_android(tmp_path, monkeypatch)
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    config = write_config(tmp_path)
+    folder = tmp_path / "session"
+    shot = tmp_path / "recovered.png"
+
+    start(config, folder)
+    try:
+        assert send(folder, {"command": "screens"})["ok"] is True
+        (state / "keyguard").touch()
+        (state / "asleep").touch()
+
+        result = send(folder, {"command": "shot", "screen": "home", "out": str(shot)})
+
+        assert result["ok"] is True
+        assert shot.read_bytes() == b"fake-png"
+        calls = (state / "calls.log").read_text(encoding="utf-8")
+        assert "shell input keyevent KEYCODE_WAKEUP" in calls
+        assert "shell wm dismiss-keyguard" in calls
+        assert "shell monkey -p com.example.app 1" in calls
+        assert not (state / "keyguard").exists()
+        assert not (state / "asleep").exists()
+    finally:
+        stop(folder)
+
+
+def test_android_named_shot_reports_persistent_keyguard_without_device_png(
+    tmp_path, monkeypatch
+):
+    state = install_fake_android(tmp_path, monkeypatch)
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    monkeypatch.setenv("FAKE_ANDROID_PERSISTENT_LOCK", "1")
+    config = write_config(tmp_path)
+    folder = tmp_path / "session"
+    shot = tmp_path / "must-not-exist.png"
+
+    start(config, folder)
+    try:
+        (state / "keyguard").touch()
+        calls_before_shot = (state / "calls.log").read_text(encoding="utf-8")
+        dismissals_before_shot = calls_before_shot.count("shell wm dismiss-keyguard")
+        response = call(
+            "--live-send",
+            str(folder),
+            json.dumps({"command": "shot", "screen": "home", "out": str(shot)}),
+        )
+
+        assert response.returncode == 1, response.stdout + response.stderr
+        result = json.loads(response.stdout)
+        assert result["ok"] is False
+        assert "keyguard remains showing" in str(result.get("error", "")).casefold()
+        assert "connected package=com.example.app" in str(result.get("error", ""))
+        assert not shot.exists()
+        calls = (state / "calls.log").read_text(encoding="utf-8")
+        assert calls.count("shell wm dismiss-keyguard") - dismissals_before_shot <= 1
+        assert "exec-out screencap -p" not in calls
+    finally:
+        stop(folder)
+
+
 def test_android_failed_start_cleans_up_owned_emulator(tmp_path, monkeypatch):
     state = install_fake_android(tmp_path, monkeypatch)
     monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))

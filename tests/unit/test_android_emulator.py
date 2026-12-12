@@ -188,3 +188,95 @@ def test_stop_leaves_reused_emulator_running():
     runner.Popen.assert_not_called()
 
 
+def test_post_start_wake_does_not_resnapshot_or_change_stay_on_setting(tmp_path: Path):
+    sdk = fake_sdk(tmp_path / "sdk")
+    runner = MagicMock(spec=subprocess)
+    runner.run.return_value = completed("0\n")
+    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
+    emulator._serial = "emulator-5554"
+
+    emulator._keep_awake("emulator-5554")
+    emulator.wake_and_dismiss()
+
+    commands = [call.args[0] for call in runner.run.call_args_list]
+    assert sum("stay_on_while_plugged_in" in command for command in commands) == 1
+    assert sum("stayon" in command for command in commands) == 1
+    assert commands[1:] == [
+        [
+            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+            "-s",
+            "emulator-5554",
+            "shell",
+            "svc",
+            "power",
+            "stayon",
+            "true",
+        ],
+        [
+            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+            "-s",
+            "emulator-5554",
+            "shell",
+            "input",
+            "keyevent",
+            "KEYCODE_WAKEUP",
+        ],
+        [
+            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+            "-s",
+            "emulator-5554",
+            "shell",
+            "wm",
+            "dismiss-keyguard",
+        ],
+        [
+            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+            "-s",
+            "emulator-5554",
+            "shell",
+            "input",
+            "keyevent",
+            "KEYCODE_WAKEUP",
+        ],
+        [
+            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+            "-s",
+            "emulator-5554",
+            "shell",
+            "wm",
+            "dismiss-keyguard",
+        ],
+    ]
+
+
+def test_setup_command_failure_keeps_original_stay_on_value_for_cleanup(tmp_path: Path):
+    sdk = fake_sdk(tmp_path / "sdk")
+    runner = MagicMock(spec=subprocess)
+    runner.run.side_effect = [
+        completed("null\n"),
+        completed(),
+        subprocess.CalledProcessError(1, ["adb", "wake"], stderr="wake failed"),
+        completed(),
+    ]
+    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
+    emulator._serial = "emulator-5554"
+
+    with pytest.raises(LiveError, match="wake failed"):
+        emulator._keep_awake("emulator-5554")
+
+    assert emulator._has_saved_stay_on is True
+    assert emulator._saved_stay_on is None
+    emulator.stop()
+
+    assert runner.run.call_args_list[-1].args[0] == [
+        str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
+        "-s",
+        "emulator-5554",
+        "shell",
+        "settings",
+        "delete",
+        "global",
+        "stay_on_while_plugged_in",
+    ]
+
+
