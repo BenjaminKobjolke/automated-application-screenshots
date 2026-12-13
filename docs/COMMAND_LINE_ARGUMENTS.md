@@ -25,6 +25,8 @@ falling back to a checkout next to the app's repo.
 | `--target` | `windows\|android_emulator` | Override `live.target` for this run; requires `--live` | `live.target` |
 | `--live-device` | `NAME` | Select the AVD mapped to `NAME` in `live.devices`; requires `--live` and the `android_emulator` target | |
 | `--live-log-dir` | `FOLDER` | Keep `emulator.log` and `logcat.txt` of an Android live session in `FOLDER`; requires `--live`, not valid with `--live-start` | |
+| `--live-stop-owned` | `FOLDER` | Stop only the shared-session generation owned by `TICKETS_SHARED_DRIVER_OWNER`; safe after partial startup and idempotent | |
+| `--live-status` | `[FOLDER]` | Print versioned, credential-free ownership and capability JSON; with `FOLDER`, include that session's state | |
 | `--skip-idle-check` | | Start without checking recent keyboard or mouse activity | |
 | `--help`, `-h` | | Show usage help and exit | |
 
@@ -53,6 +55,10 @@ uv run screenshot-tool --config app.json --list          # What can this config 
 uv run screenshot-tool --config app.json --live          # Serve live commands
 uv run screenshot-tool --config app.json --live --target windows
 uv run screenshot-tool --config app.json --live --live-device tablet
+TICKETS_SHARED_DRIVER_OWNER=watcher-run-123 uv run screenshot-tool --config app.json --live-start path/to/session
+TICKETS_SHARED_DRIVER_OWNER=watcher-run-123 uv run screenshot-tool --live-status path/to/session
+TICKETS_SHARED_DRIVER_OWNER=watcher-run-123 uv run screenshot-tool --live-send path/to/session '{"command":"read_text"}'
+TICKETS_SHARED_DRIVER_OWNER=watcher-run-123 uv run screenshot-tool --live-stop-owned path/to/session
 ```
 
 ## Exit codes
@@ -60,3 +66,7 @@ uv run screenshot-tool --config app.json --live --live-device tablet
 - `0` — all screenshots captured / all demos recorded (or `--list`/`--help` shown)
 - `1` — window not found, unknown language code or demo id, config error, at least one capture failed, a demo ended abnormally (partial recording still exported), a `verify` check failed, or a compose step failed
 - `2` — invalid command-line arguments, including an incompatible live-mode option
+- `3` — `--live-send` could not find or reach a detached session
+- `4` — owned-session refusal (for example, wrong owner, stale generation or occupied AVD); no command is delivered and no foreign resource is changed
+
+For `--live-start`, `--live-send`, `--live-stop` and `--live-stop-owned`, set the non-secret `TICKETS_SHARED_DRIVER_OWNER` to the same unique 1–128 character ASCII id (`A-Z`, `a-z`, digits, `.`, `_`, `-`). `--live-status [FOLDER]` is read-only and needs no credentials; owner-specific `generation` and `serial` fields are included only when the environment owner matches. See [Owned sessions for shared callers](LIVE.md#owned-sessions-for-shared-callers) for JSON shapes, never-expiring reservations and the adapter cleanup recipe.
