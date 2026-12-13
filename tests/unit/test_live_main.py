@@ -56,6 +56,40 @@ def test_one_shot_modes_bypass_config_and_idle_checks(monkeypatch, tmp_path, mod
         assert json.loads(capsys.readouterr().out) == {"ok": True, "stopped": False}
 
 
+@pytest.mark.parametrize("arguments", [["--live-stop-owned", "session"], ["--live-status"], ["--live-status", "session"]])
+def test_owned_one_shot_modes_bypass_config_and_idle_checks(monkeypatch, arguments):
+    calls = []
+
+    def dispatch(args):
+        calls.append(args)
+        return 0
+
+    monkeypatch.setattr(live_main, "dispatch_one_shot", dispatch)
+    monkeypatch.setattr("screenshot_tool.main.config.load_config", lambda *_: pytest.fail("loaded config"))
+    monkeypatch.setattr("screenshot_tool.main.idle_guard.warn_if_active", lambda: pytest.fail("checked idle"))
+
+    assert run_main(monkeypatch, *arguments) == 0
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("arguments", [["--live-status", "folder", "--live-send", "folder", "{}"], ["--live-status", "--live"]])
+def test_live_status_rejects_conflicting_modes(monkeypatch, arguments):
+    with pytest.raises(SystemExit) as error:
+        run_main(monkeypatch, *arguments)
+    assert error.value.code == 2
+
+
+def test_live_main_dispatches_stop_owned_and_status(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(live_main, "owned_status", lambda folder: calls.append(("status", folder)) or {"ok": True})
+    monkeypatch.setattr(live_main, "cleanup_owned", lambda folder, owner: calls.append(("cleanup", folder, owner)) or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})())
+    monkeypatch.setattr(live_main, "_owner_from_environment", lambda: "caller")
+
+    assert run_main(monkeypatch, "--live-stop-owned", str(tmp_path)) == 0
+    assert run_main(monkeypatch, "--live-status", str(tmp_path)) == 0
+    assert calls == [("cleanup", str(tmp_path), "caller"), ("status", str(tmp_path))]
+
+
 def test_live_start_rejects_target_options_without_live_mode(monkeypatch):
     with pytest.raises(SystemExit) as error:
         run_main(monkeypatch, "--target", "windows")

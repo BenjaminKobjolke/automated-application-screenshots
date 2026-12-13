@@ -9,15 +9,14 @@ from pathlib import Path
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
 from screenshot_tool.android_device_lock import DeviceLockState
-from screenshot_tool.android_emulator_lifecycle import (
-    CommandRunner,
-    ensure_emulator,
-    stop_emulator,
-)
+from screenshot_tool.android_emulator_host import CommandRunner
+from screenshot_tool.android_emulator_lifecycle import ensure_emulator, stop_emulator
 from screenshot_tool.android_sdk import find_sdk_program
 from screenshot_tool.device_screen import DeviceScreen
+from screenshot_tool.emulator_claim import EmulatorClaim, RegistryGuard
 from screenshot_tool.emulator_logs import EmulatorLogs
 from screenshot_tool.emulator_rotation import EmulatorRotation
+from screenshot_tool.live_reservations import ReservationStore
 
 _ADB = ("adb", "platform-tools")
 _EMULATOR = ("emulator", "emulator")
@@ -31,6 +30,7 @@ class AndroidEmulator:
         runner: CommandRunner = subprocess,
         environ: Mapping[str, str] = os.environ,
         log_dir: Path | None = None,
+        claim: EmulatorClaim | None = None,
     ) -> None:
         self._runner = runner
         self._environ = environ
@@ -43,6 +43,7 @@ class AndroidEmulator:
         self._has_saved_stay_on = False
         self._reversed_port: int | None = None
         self._logs = EmulatorLogs(log_dir, runner) if log_dir is not None else None
+        self.claim = claim if claim is not None else RegistryGuard(ReservationStore())
 
     def device_states(self, timeout: float | None = None) -> dict[str, str]:
         """Return every Android emulator serial reported by adb with its state."""

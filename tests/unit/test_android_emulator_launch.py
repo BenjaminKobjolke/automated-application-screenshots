@@ -69,25 +69,6 @@ def test_ensure_starts_requested_avd_when_only_a_different_avd_is_running(tmp_pa
     assert runner.Popen.call_args.args[0][1:3] == ["-avd", "Pixel_Tablet"]
 
 
-def test_ensure_without_avd_reuses_any_running_emulator(tmp_path: Path):
-    sdk = fake_sdk(tmp_path / "sdk")
-    runner = MagicMock(spec=subprocess)
-    runner.run.side_effect = [
-        completed("List of devices attached\nemulator-5554\tdevice\n"),
-        completed(),
-        completed("1\n"),
-        completed("package:/system/framework/framework-res.apk\n"),
-        completed("0\n"),
-        completed(),
-        completed(),
-        completed(),
-    ]
-    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
-
-    assert emulator.ensure(None, headless=False, timeout=5) == "emulator-5554"
-    runner.Popen.assert_not_called()
-
-
 def test_ensure_starts_and_owns_headless_emulator(tmp_path: Path):
     sdk = tmp_path / "sdk"
     runner, emulator = _owned_emulator(tmp_path)

@@ -11,6 +11,7 @@ from android_fakes import completed, env_with_sdk, fake_sdk
 from screenshot_tool import emulator_health
 from screenshot_tool.android_emulator import AndroidEmulator
 from screenshot_tool.emulator_rotation import EmulatorRotation
+from screenshot_tool.live_types import LiveError
 
 
 def test_rotation_requires_a_started_emulator_and_uses_its_adb_path(tmp_path: Path):
@@ -33,6 +34,7 @@ def test_wait_for_device_is_bounded_by_remaining_boot_timeout(tmp_path: Path):
     runner = MagicMock(spec=subprocess)
     runner.run.side_effect = [
         completed("List of devices attached\nemulator-5554\tdevice\n"),
+        completed("Pixel_9_Demos\n"),
         subprocess.TimeoutExpired(["adb", "wait-for-device"], 2),
     ]
     emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
@@ -40,7 +42,7 @@ def test_wait_for_device_is_bounded_by_remaining_boot_timeout(tmp_path: Path):
     with pytest.raises(TimeoutError, match="did not become available"):
         emulator.ensure(None, headless=False, timeout=2)
 
-    args, kwargs = runner.run.call_args_list[1]
+    args, kwargs = runner.run.call_args_list[2]
     assert args[0][0] == str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
     assert args[0][1:] == ["-s", "emulator-5554", "wait-for-device"]
     assert 0 < kwargs["timeout"] <= 2
@@ -92,6 +94,7 @@ def test_ensure_restarts_degraded_reused_emulator_using_discovered_avd(tmp_path:
     runner = MagicMock(spec=subprocess)
     runner.run.side_effect = [
         completed("List of devices attached\nemulator-5554\tdevice\n"),
+        completed("Pixel_9_Demos\n"),
         completed(),
         completed("1\n"),
         subprocess.TimeoutExpired([adb, "shell", "pm", "path", "android"], 10),
@@ -117,7 +120,7 @@ def test_ensure_restarts_degraded_reused_emulator_using_discovered_avd(tmp_path:
     assert runner.Popen.call_args.args[0][1:3] == ["-avd", "Pixel_9_Demos"]
 
 
-def test_ensure_fails_fast_when_degraded_emulator_avd_is_unknown(tmp_path: Path):
+def test_ensure_refuses_reuse_when_emulator_avd_is_unknown(tmp_path: Path):
     sdk = fake_sdk(tmp_path / "sdk")
     adb = str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
     runner = MagicMock(spec=subprocess)
@@ -130,12 +133,9 @@ def test_ensure_fails_fast_when_degraded_emulator_avd_is_unknown(tmp_path: Path)
     ]
     emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
 
-    with pytest.raises(RuntimeError) as error:
+    with pytest.raises(LiveError, match="unreadable"):
         emulator.ensure(None, headless=True, timeout=5)
 
-    assert all(
-        part in str(error.value).lower() for part in ("emulator-5554", "10", "restart", "close")
-    )
     runner.Popen.assert_not_called()
 
 

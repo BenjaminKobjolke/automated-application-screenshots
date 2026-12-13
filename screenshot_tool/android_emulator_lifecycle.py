@@ -3,56 +3,25 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Sequence
-from typing import Any, Protocol
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
+from screenshot_tool.android_emulator_host import (
+    EmulatorLifecycleHost,
+    emulator_command,
+    finish_start,
+    kill_by_adb,
+)
+from screenshot_tool.android_emulator_owned import ensure_owned_emulator, stop_owned_emulator
 from screenshot_tool.app_logger import AppLogger
+from screenshot_tool.emulator_claim import OwnedClaim
 from screenshot_tool.emulator_health import (
     SLOW_PACKAGE_MANAGER_SECONDS,
     package_manager_seconds,
     restart_degraded,
 )
+from screenshot_tool.live_types import LiveError
 
 _STAY_ON_SETTING = "stay_on_while_plugged_in"
-
-
-class CommandRunner(Protocol):
-    """Subprocess operations used by the emulator driver."""
-
-    def run(self, args: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]: ...
-
-    def Popen(self, args: Sequence[str], **kwargs: Any) -> subprocess.Popen[str]: ...
-
-
-class EmulatorLifecycleHost(Protocol):
-    """Driver state and operations needed by emulator lifecycle coordination."""
-
-    _runner: CommandRunner
-    _process: subprocess.Popen[str] | None
-    _serial: str | None
-    _owns_emulator: bool
-    _saved_stay_on: str | None
-    _has_saved_stay_on: bool
-    _logs: Any
-
-    def device_states(self, timeout: float | None = None) -> dict[str, str]: ...
-
-    def running_serials(self, timeout: float | None = None) -> list[str]: ...
-
-    def avd_name(self, serial: str) -> str: ...
-
-    def adb_path(self) -> str: ...
-
-    def _emulator_path(self) -> str: ...
-
-    def _wait_for_serial(self, timeout: float, ignore: set[str] | None = None) -> str: ...
-
-    def _wait_for_boot(self, serial: str, timeout: float) -> None: ...
-
-    def _keep_awake(self, serial: str) -> None: ...
-
-    def _remove_reverse(self) -> None: ...
 
 
 def ensure_emulator(
@@ -63,64 +32,88 @@ def ensure_emulator(
     gpu: str | None = None,
 ) -> str:
     """Reuse an online emulator or launch the requested AVD and await boot."""
+    if isinstance(host.claim, OwnedClaim):
+        return ensure_owned_emulator(host, host.claim, avd, headless, timeout, gpu)
+
     states = host.device_states(min(timeout, emulator_runtime.ADB_TIMEOUT_SECONDS))
     existing = emulator_runtime.online_serials(states)
     # Every listed serial, unauthorized ones included, belongs to an emulator we did not launch.
     listed = set(states)
     owned_serial = host._serial
-    if avd is None:
-        if existing:
-            host._serial = existing[0]
-        else:
-            raise ValueError("live.avd is required when no Android emulator is running")
-    else:
-        host._serial = next((serial for serial in existing if host.avd_name(serial) == avd), None)
-
+    avd = _select_running_serial(host, avd, existing)
     _stop_unlisted_owned_emulator(host, existing, owned_serial)
 
     if host._serial is not None:
         serial = host._serial
+        _require_reusable(host, serial, avd)
         host._wait_for_boot(serial, timeout)
         seconds = package_manager_seconds(host._runner, host.adb_path(), serial)
-        if seconds >= SLOW_PACKAGE_MANAGER_SECONDS:
-            avd = restart_degraded(
-                host._runner,
-                host.adb_path(),
-                serial,
-                avd,
-                seconds,
-                host.avd_name,
-                host.running_serials,
-            )
-            host._serial = None
-            existing.remove(serial)
-            listed.discard(serial)
-        else:
-            host._keep_awake(serial)
-            if host._logs is not None:
-                host._logs.start_logcat(host.adb_path(), serial)
-            return serial
+        _require_reusable(host, serial, avd)
+        if seconds < SLOW_PACKAGE_MANAGER_SECONDS:
+            return finish_start(host, serial)
+        avd = restart_degraded(
+            host._runner,
+            host.adb_path(),
+            serial,
+            avd,
+            seconds,
+            host.avd_name,
+            host.running_serials,
+        )
+        host._serial = None
+        listed.discard(serial)
 
-    if host._serial is None:
-        if not avd:
-            raise ValueError("live.avd is required when no Android emulator is running")
-        command = [host._emulator_path(), "-avd", avd]
-        command.extend(["-gpu", gpu] if gpu is not None else [])
-        if headless:
-            command.append("-no-window")
-        command.append("-no-snapshot-save")
-        # A pending crash report can block startup on a hidden consent dialog.
-        command += ["-crash-report-mode", "disabled"]
-        output = host._logs.open_emulator_output() if host._logs is not None else subprocess.DEVNULL
-        host._process = host._runner.Popen(command, stdout=output, stderr=output)
-        host._owns_emulator = True
-        host._serial = host._wait_for_serial(timeout, ignore=listed)
-
+    if not avd:
+        raise ValueError("live.avd is required when no Android emulator is running")
+    command = emulator_command(host, avd, headless, gpu)
+    output = host._logs.open_emulator_output() if host._logs is not None else subprocess.DEVNULL
+    host.claim.require_available(avd)
+    host._process = host._runner.Popen(command, stdout=output, stderr=output)
+    host._owns_emulator = True
+    host._serial = host._wait_for_serial(timeout, ignore=listed)
     host._wait_for_boot(host._serial, timeout)
-    host._keep_awake(host._serial)
-    if host._logs is not None:
-        host._logs.start_logcat(host.adb_path(), host._serial)
-    return host._serial
+    return finish_start(host, host._serial)
+
+
+def _select_running_serial(
+    host: EmulatorLifecycleHost, avd: str | None, existing: list[str]
+) -> str:
+    """Pick a reusable online serial into the host and return the AVD to use."""
+    if avd is not None:
+        host.claim.require_available(avd)
+        host._serial = next(
+            (
+                serial
+                for serial in existing
+                if host.avd_name(serial) == avd and host.claim.serial_is_available(avd)
+            ),
+            None,
+        )
+        return avd
+    host._serial = None
+    unreadable_serial: str | None = None
+    for serial in existing:
+        serial_avd = host.avd_name(serial)
+        if serial_avd and host.claim.serial_is_available(serial_avd):
+            host._serial = serial
+            host.claim.require_available(serial_avd)
+            return serial_avd
+        if not serial_avd:
+            unreadable_serial = serial
+    if unreadable_serial is not None:
+        raise LiveError(
+            f"Android emulator {unreadable_serial} has an unreadable AVD name; refusing reuse"
+        )
+    if existing:
+        raise LiveError("all running Android emulators are reserved by owned sessions")
+    raise ValueError("live.avd is required when no Android emulator is running")
+
+
+def _require_reusable(host: EmulatorLifecycleHost, serial: str, avd: str) -> None:
+    """Fail when a running serial's AVD is reserved by an owned session."""
+    host.claim.require_available(avd)
+    if not host.claim.serial_is_available(avd):
+        raise LiveError(f"Android AVD for {serial} is reserved by an owned session")
 
 
 def _stop_unlisted_owned_emulator(
@@ -145,6 +138,13 @@ def _stop_unlisted_owned_emulator(
 
 def stop_emulator(host: EmulatorLifecycleHost) -> None:
     """Shut down only a driver-owned emulator and restore reused-device settings."""
+    if isinstance(host.claim, OwnedClaim):
+        try:
+            stop_owned_emulator(host, host.claim)
+        finally:
+            if host._logs is not None:
+                host._logs.close()
+        return
     try:
         try:
             host._remove_reverse()
@@ -172,18 +172,8 @@ def stop_emulator(host: EmulatorLifecycleHost) -> None:
             return
         host._saved_stay_on = None
         host._has_saved_stay_on = False
-        serial = host._serial
-        if serial:
-            try:
-                emulator_runtime.run_adb(
-                    host._runner,
-                    [host.adb_path(), "-s", serial, "emu", "kill"],
-                    capture_output=True,
-                    check=False,
-                    text=True,
-                )
-            except emulator_runtime.LiveError as error:
-                AppLogger.warning(str(error))
+        if host._serial:
+            kill_by_adb(host, host._serial)
         if host._process is not None and host._process.poll() is None:
             emulator_runtime.kill_process_tree(host._process.pid)
         host._process = None

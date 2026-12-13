@@ -9,6 +9,7 @@ from typing import Any
 from .android_emulator import AndroidEmulator
 from .demo_protocol import DemoEvent
 from .demo_server import DemoServer, ScreenInfo
+from .emulator_claim import EmulatorClaim
 from .flutter_daemon import FlutterDaemon
 from .live_app_link import LiveAppLink
 from .live_config import LiveSettings, LiveTarget, device_id
@@ -52,6 +53,7 @@ class LiveSession:
         daemon: FlutterDaemon | None = None,
         emulator: AndroidEmulator | None = None,
         log_dir: Path | None = None,
+        claim: EmulatorClaim | None = None,
     ) -> None:
         self.settings = settings
         self.server = server if server is not None else DemoServer(port=settings.port)
@@ -60,7 +62,7 @@ class LiveSession:
         if emulator is not None:
             self.emulator = emulator
         elif settings.target is LiveTarget.ANDROID_EMULATOR:
-            self.emulator = AndroidEmulator(log_dir=log_dir)
+            self.emulator = AndroidEmulator(log_dir=log_dir, claim=claim)
         else:
             self.emulator = None
         self._device: str | None = None

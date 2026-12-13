@@ -1,0 +1,9 @@
+"""Keep machine-wide emulator reservations isolated in unit tests."""
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def isolate_emulator_reservations(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    """Point default emulator claims at a fresh directory for each unit test."""
+    monkeypatch.setenv("SCREENSHOT_TOOL_RESERVATION_DIR", str(tmp_path / "reservations"))

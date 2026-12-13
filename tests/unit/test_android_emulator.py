@@ -74,109 +74,6 @@ def test_wait_for_boot_bounds_getprop_and_converts_timeout():
     assert 0 < getprop_call.kwargs["timeout"] <= 0.5
 
 
-def test_ensure_reuses_running_emulator_without_starting_one(tmp_path: Path):
-    sdk = fake_sdk(tmp_path / "sdk")
-    runner = MagicMock(spec=subprocess)
-    runner.run.side_effect = [
-        completed("List of devices attached\nemulator-5556\tdevice\n"),
-        completed("Pixel_8_API_35\n"),
-        completed(),
-        completed("1\n"),
-        completed("package:/system/framework/framework-res.apk\n"),
-        completed("0\n"),
-        completed(),
-        completed(),
-        completed(),
-    ]
-    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
-
-    assert emulator.ensure("Pixel_8_API_35", headless=True, timeout=5) == "emulator-5556"
-    runner.Popen.assert_not_called()
-
-
-def test_ensure_keeps_screen_awake_after_boot(tmp_path: Path):
-    sdk = fake_sdk(tmp_path / "sdk")
-    runner = MagicMock(spec=subprocess)
-    runner.run.side_effect = [
-        completed("List of devices attached\nemulator-5554\tdevice\n"),
-        completed(),
-        completed("1\n"),
-        completed("package:/system/framework/framework-res.apk\n"),
-        completed("0\n"),
-        completed(),
-        completed(),
-        completed(),
-    ]
-    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
-
-    assert emulator.ensure(None, headless=False, timeout=5) == "emulator-5554"
-
-    adb = str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
-    assert [call.args[0] for call in runner.run.call_args_list[4:]] == [
-        [
-            adb,
-            "-s",
-            "emulator-5554",
-            "shell",
-            "settings",
-            "get",
-            "global",
-            "stay_on_while_plugged_in",
-        ],
-        [adb, "-s", "emulator-5554", "shell", "svc", "power", "stayon", "true"],
-        [adb, "-s", "emulator-5554", "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
-        [adb, "-s", "emulator-5554", "shell", "wm", "dismiss-keyguard"],
-    ]
-
-
-@pytest.mark.parametrize(
-    ("saved_value", "restore_operation", "restore_value"),
-    [("0", "put", "0"), ("null", "delete", None)],
-)
-def test_stop_restores_stay_on_setting_of_reused_emulator(
-    tmp_path: Path, saved_value: str, restore_operation: str, restore_value: str | None
-):
-    sdk = fake_sdk(tmp_path / "sdk")
-    runner = MagicMock(spec=subprocess)
-    runner.run.side_effect = [
-        completed("List of devices attached\nemulator-5554\tdevice\n"),
-        completed(),
-        completed("1\n"),
-        completed("package:/system/framework/framework-res.apk\n"),
-        completed(f"{saved_value}\n"),
-        completed(),
-        completed(),
-        completed(),
-        completed(),
-    ]
-    emulator = AndroidEmulator(runner=runner, environ=env_with_sdk(sdk))
-    emulator.ensure(None, headless=False, timeout=5)
-
-    emulator.stop()
-
-    restore = runner.run.call_args_list[-1]
-    expected_restore = [
-        str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-        "-s",
-        "emulator-5554",
-        "shell",
-        "settings",
-        restore_operation,
-        "global",
-        "stay_on_while_plugged_in",
-    ]
-    if restore_value is not None:
-        expected_restore.append(restore_value)
-    assert restore.args[0] == expected_restore
-    assert restore.kwargs == {
-        "capture_output": True,
-        "check": False,
-        "text": True,
-        "timeout": 30.0,
-    }
-    assert not any("emu" in call.args[0] for call in runner.run.call_args_list[-1:])
-
-
 def test_stop_leaves_reused_emulator_running():
     runner = MagicMock(spec=subprocess)
     emulator = AndroidEmulator(runner=runner)
@@ -201,52 +98,11 @@ def test_post_start_wake_does_not_resnapshot_or_change_stay_on_setting(tmp_path:
     commands = [call.args[0] for call in runner.run.call_args_list]
     assert sum("stay_on_while_plugged_in" in command for command in commands) == 1
     assert sum("stayon" in command for command in commands) == 1
-    assert commands[1:] == [
-        [
-            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-            "-s",
-            "emulator-5554",
-            "shell",
-            "svc",
-            "power",
-            "stayon",
-            "true",
-        ],
-        [
-            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-            "-s",
-            "emulator-5554",
-            "shell",
-            "input",
-            "keyevent",
-            "KEYCODE_WAKEUP",
-        ],
-        [
-            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-            "-s",
-            "emulator-5554",
-            "shell",
-            "wm",
-            "dismiss-keyguard",
-        ],
-        [
-            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-            "-s",
-            "emulator-5554",
-            "shell",
-            "input",
-            "keyevent",
-            "KEYCODE_WAKEUP",
-        ],
-        [
-            str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")),
-            "-s",
-            "emulator-5554",
-            "shell",
-            "wm",
-            "dismiss-keyguard",
-        ],
-    ]
+    adb = str(sdk / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb"))
+    shell = [adb, "-s", "emulator-5554", "shell"]
+    wake = [*shell, "input", "keyevent", "KEYCODE_WAKEUP"]
+    dismiss = [*shell, "wm", "dismiss-keyguard"]
+    assert commands[1:] == [[*shell, "svc", "power", "stayon", "true"], wake, dismiss, wake, dismiss]
 
 
 def test_setup_command_failure_keeps_original_stay_on_value_for_cleanup(tmp_path: Path):

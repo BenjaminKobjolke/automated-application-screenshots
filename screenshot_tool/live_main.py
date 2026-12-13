@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +13,10 @@ from typing import TextIO
 from .app_logger import AppLogger
 from .live_cli import LiveCLI
 from .live_config import LiveSettings, LiveTarget
+from .live_owned_cleanup import cleanup_owned
+from .live_ownership import OWNER_ENV
 from .live_session import LiveSession
+from .live_status import owned_status
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -29,6 +34,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="Send one JSON live command to a detached session",
     )
     parser.add_argument("--live-stop", metavar="FOLDER", help="Stop a detached live session")
+    parser.add_argument(
+        "--live-stop-owned", metavar="FOLDER", help="Safely stop only this caller's owned session"
+    )
+    parser.add_argument(
+        "--live-status",
+        metavar="[FOLDER]",
+        nargs="?",
+        const=True,
+        help="Print credential-free ownership status, optionally for FOLDER",
+    )
     parser.add_argument(
         "--target",
         choices=[target.value for target in LiveTarget],
@@ -53,9 +68,14 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         args.live_start is not None,
         args.live_send is not None,
         args.live_stop is not None,
+        args.live_stop_owned is not None,
+        args.live_status is not None,
     ]
     if sum(one_shot_modes) > 1:
-        parser.error("--live-start, --live-send and --live-stop cannot be combined")
+        parser.error(
+            "--live-start, --live-send, --live-stop, --live-stop-owned and --live-status "
+            "cannot be combined"
+        )
     if args.live and any(one_shot_modes):
         parser.error("--live cannot be combined with a detached live command")
     if args.live_start is not None and not args.config:
@@ -79,7 +99,10 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
 
 def is_one_shot(args: argparse.Namespace) -> bool:
     """Return whether the selected command is a detached-session call."""
-    return args.live_send is not None or args.live_stop is not None
+    return any(
+        value is not None
+        for value in (args.live_send, args.live_stop, args.live_stop_owned, args.live_status)
+    )
 
 
 def resolve_settings(
@@ -117,7 +140,20 @@ def dispatch_one_shot(args: argparse.Namespace) -> int:
         return live_detached.send(folder, request)
     if args.live_stop is not None:
         return live_detached.stop(args.live_stop)
+    if args.live_stop_owned is not None:
+        result = cleanup_owned(args.live_stop_owned, _owner_from_environment())
+        print(json.dumps(result.to_data(), separators=(",", ":")))
+        return result.exit_code
+    if args.live_status is not None:
+        folder = None if args.live_status is True else args.live_status
+        print(json.dumps(owned_status(folder), separators=(",", ":")))
+        return 0
     raise ValueError("no detached live command was selected")
+
+
+def _owner_from_environment() -> str | None:
+    """Read the shared owner once at the CLI boundary for owned cleanup."""
+    return os.environ.get(OWNER_ENV)
 
 
 def run_live(

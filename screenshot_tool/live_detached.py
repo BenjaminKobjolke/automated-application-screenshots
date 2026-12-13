@@ -7,21 +7,33 @@ import os
 import secrets
 import subprocess
 import sys
-import time
 from contextlib import suppress
 from pathlib import Path
 from typing import TextIO
 
 import psutil
 
+from . import live_owned_start
+from .emulator_claim import OwnedClaim
 from .live_cli import LiveCLI
 from .live_config import LiveSettings, LiveTarget
 from .live_control import ControlServer, SessionFile, SessionGone, send_line
+from .live_owned_access import owned_access
+from .live_owned_cleanup import cleanup_owned
+from .live_owned_start import owner_from_environment, spawn_server
+from .live_ownership import (
+    EXIT_REFUSED,
+    REASON_FOLDER_IN_USE,
+    REASON_INVALID_OWNER,
+    REASON_RESERVED,
+    OwnedSession,
+)
+from .live_reservations import ReservationStore
 from .live_session import LiveSession
 from .live_settings_data import settings_from_data, settings_to_data
+from .live_types import LiveError
 from .process_tree import kill_process_tree
 
-_POLL_SECONDS = 0.05
 _SESSION_FILE_TIMEOUT = 10.0
 _SERVER_MODULE = "screenshot_tool.live_detached"
 _ANDROID_START_STAGES = 4
@@ -32,6 +44,16 @@ _START_REPLY_MARGIN_SECONDS = 60
 def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = None) -> int:
     """Start a detached live session and print its successful start reply."""
     directory = Path(folder).expanduser().resolve()
+    try:
+        owner = owner_from_environment()
+    except ValueError:
+        return _refusal(REASON_INVALID_OWNER, output)
+    if owner is not None:
+        return live_owned_start.start_owned(directory, settings, owner, output)
+    if (directory / "live-owner.json").exists():
+        return _refusal(REASON_FOLDER_IN_USE, output)
+    if settings.avd and ReservationStore().held_avd(settings.avd) is not None:
+        return _refusal(REASON_RESERVED, output)
     session = SessionFile.read(directory)
     if session is not None and _is_server_process(session.pid):
         return _write_response(
@@ -44,23 +66,13 @@ def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = No
     process: subprocess.Popen[bytes] | None = None
     try:
         with log_path.open("ab") as log:
-            process = _spawn_server(command, Path.cwd(), log)
+            process = spawn_server(command, Path.cwd(), log)
             if process.stdin is None:
                 raise OSError("detached server settings pipe was not created")
             settings_line = json.dumps(settings_to_data(settings), separators=(",", ":"))
             process.stdin.write(settings_line.encode("utf-8") + b"\n")
             process.stdin.close()
-        deadline = time.monotonic() + _SESSION_FILE_TIMEOUT
-        while time.monotonic() < deadline:
-            session = SessionFile.read(directory)
-            if session is not None:
-                break
-            if process.poll() is not None:
-                raise SessionGone("live session server exited before becoming ready")
-            time.sleep(_POLL_SECONDS)
-        else:
-            raise SessionGone("timed out waiting for the live session server to become ready")
-
+        session = live_owned_start.await_session_file(directory, process)
         response = send_line(
             directory, '{"command":"start"}', timeout=start_reply_timeout(settings)
         )
@@ -78,6 +90,9 @@ def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = No
 
 def send(folder: str | Path, line: str, output: TextIO | None = None) -> int:
     """Send one JSON-lines command and map its response to the CLI exit code."""
+    _, _, reason = owned_access(folder)
+    if reason is not None:
+        return _refusal(reason, output)
     try:
         response = send_line(folder, line)
     except SessionGone as error:
@@ -107,6 +122,12 @@ def shot_reply_timeout(settings: LiveSettings) -> float:
 
 def stop(folder: str | Path, output: TextIO | None = None) -> int:
     """Stop a session, falling back to guarded process-tree cleanup."""
+    owner, owned_session, reason = owned_access(folder)
+    if reason is not None:
+        return _refusal(reason, output)
+    if owned_session is not None and owner is not None:
+        result = cleanup_owned(folder, owner)
+        return _write_response(result.to_data(), output, result.exit_code)
     session = SessionFile.read(folder)
     if session is None:
         SessionFile.remove(folder)
@@ -129,16 +150,32 @@ def stop(folder: str | Path, output: TextIO | None = None) -> int:
     return _write_response({"ok": True, "stopped": True}, output, 0)
 
 
-def serve(folder: str | Path, settings: LiveSettings) -> int:
+def serve(
+    folder: str | Path,
+    settings: LiveSettings,
+    generation: str | None = None,
+) -> int:
     """Run the background live session and its authenticated control server."""
     directory = Path(folder)
+    claim = None
+    if generation is not None:
+        owner_record = OwnedSession.read_owner_record(directory)
+        if owner_record is None or owner_record.generation != generation:
+            raise LiveError("generation fenced")
+        claim = OwnedClaim(ReservationStore(), generation, owner_record.avd)
+        claim.current()
     directory.mkdir(parents=True, exist_ok=True)
     server = ControlServer()
     token = secrets.token_urlsafe(32)
     timeout = start_reply_timeout(settings)
     shot_timeout = shot_reply_timeout(settings)
     SessionFile(server.port, token, os.getpid(), timeout, shot_timeout).write(directory)
-    cli = LiveCLI(LiveSession(settings, log_dir=directory), sys.stdin, sys.stdout)
+    session = (
+        LiveSession(settings, log_dir=directory, claim=claim)
+        if claim is not None
+        else LiveSession(settings, log_dir=directory)
+    )
+    cli = LiveCLI(session, sys.stdin, sys.stdout)
     try:
         server.serve(cli, token)
     finally:
@@ -165,26 +202,6 @@ def _is_server_process(pid: int) -> bool:
     return "-m" in command and _SERVER_MODULE in command and "--serve" in command
 
 
-def _spawn_server(
-    command: list[str], working_directory: Path, log: TextIO
-) -> subprocess.Popen[bytes]:
-    options: dict[str, object] = {
-        "args": command,
-        "cwd": working_directory,
-        "stdin": subprocess.PIPE,
-        "stdout": log,
-        "stderr": subprocess.STDOUT,
-        "close_fds": True,
-    }
-    if sys.platform == "win32":
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-        try:
-            return subprocess.Popen(**options, creationflags=flags)
-        except OSError:
-            return subprocess.Popen(**options, creationflags=subprocess.CREATE_NO_WINDOW)
-    return subprocess.Popen(**options, start_new_session=True)
-
-
 def _write_response(response: dict[str, object], output: TextIO | None, exit_code: int) -> int:
     stream = output if output is not None else sys.stdout
     stream.write(json.dumps(response, separators=(",", ":")) + "\n")
@@ -192,15 +209,24 @@ def _write_response(response: dict[str, object], output: TextIO | None, exit_cod
     return exit_code
 
 
+def _refusal(reason: str, output: TextIO | None) -> int:
+    return _write_response({"ok": False, "reason": reason}, output, EXIT_REFUSED)
+
+
 def _main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] != "--serve":
+    if len(sys.argv) not in {3, 5} or sys.argv[1] != "--serve":
         return 2
+    generation: str | None = None
+    if len(sys.argv) == 5:
+        if sys.argv[3] != "--generation" or not sys.argv[4]:
+            return 2
+        generation = sys.argv[4]
     try:
         settings_line = sys.stdin.readline()
         if not settings_line:
             raise ValueError("detached live settings were not provided")
         settings = settings_from_data(settings_line)
-        return serve(sys.argv[2], settings)
+        return serve(sys.argv[2], settings, generation)
     except Exception as error:
         sys.stderr.write(f"detached live session failed: {error}\n")
         return 1
