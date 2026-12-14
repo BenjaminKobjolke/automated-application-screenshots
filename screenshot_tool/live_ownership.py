@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 OWNER_ENV = "TICKETS_SHARED_DRIVER_OWNER"
+GENERATION_ENV = "TICKETS_SHARED_DRIVER_GENERATION"
 RESERVATION_DIR_ENV = "SCREENSHOT_TOOL_RESERVATION_DIR"
 OWNER_RECORD_NAME = "live-owner.json"
 EXIT_REFUSED = 4
@@ -22,6 +23,7 @@ REASON_NOT_OWNER = "not_owner"
 REASON_STALE_GENERATION = "stale_generation"
 REASON_NOT_OWNED_SESSION = "not_owned_session"
 OWNER_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z", re.ASCII)
+GENERATION_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,20 @@ class LiveOwner:
         if value == "":
             return None
         return cls.parse(value)
+
+
+def read_generation_from_environment() -> str | None:
+    """Read the optional caller-supplied generation without treating empty as absent."""
+    if GENERATION_ENV not in os.environ:
+        return None
+    return os.environ[GENERATION_ENV]
+
+
+def validate_generation(value: str) -> str:
+    """Validate an opaque generation before it crosses the owned-stop CLI boundary."""
+    if not GENERATION_PATTERN.fullmatch(value):
+        raise ValueError("generation must contain 1-128 ASCII letters, digits, '.', '_' or '-'")
+    return value
 
 
 @dataclass(frozen=True)

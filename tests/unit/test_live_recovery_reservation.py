@@ -35,6 +35,15 @@ def test_readable_error_requires_exact_reservation_and_owner_evidence(tmp_path: 
     assert current.state is ReservationState.STOPPING
     assert current.ready is False
     assert current.recovery_digest == binding.digest
+    assert store.fail_recovery(binding)
+    failed = store.held_avd("Pixel_9_Isolated")
+    assert failed is not None
+    assert failed.state is ReservationState.ERROR
+    assert failed.ready is False
+    assert failed.recovery_digest == binding.digest
+    assert not store.update("Pixel_9_Isolated", "generation-a", state=ReservationState.READY)
+    assert not store.release("Pixel_9_Isolated", "generation-a")
+    assert store.claim_recovery(binding)
     with pytest.raises(LiveError):
         RegistryGuard(store).require_available("Pixel_9_Isolated")
     assert store.update_recovery(

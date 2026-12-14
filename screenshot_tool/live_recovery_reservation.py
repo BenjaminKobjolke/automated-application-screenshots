@@ -29,7 +29,10 @@ def claim_recovery(store: ReservationStore, binding: RecoveryBinding) -> bool:
         sidecar = _matching_recovery_record(binding)
         if sidecar is None:
             return False
-        if current.state is ReservationState.ERROR and current.recovery_digest is None:
+        if current.state is ReservationState.ERROR and current.recovery_digest in {
+            None,
+            binding.digest,
+        }:
             if sidecar.completion_receipt:
                 return False
             store._write_atomic(
@@ -43,6 +46,25 @@ def claim_recovery(store: ReservationStore, binding: RecoveryBinding) -> bool:
             )
             return True
         return current.state is ReservationState.STOPPING and current.recovery_digest == binding.digest
+
+
+def fail_recovery(store: ReservationStore, binding: RecoveryBinding) -> bool:
+    """Keep an uncertain exact recovery claim visible as ERROR for its owner to retry."""
+    path = store.reservation_path(binding.request.avd)
+    with file_lock(path.with_suffix(".lock")):
+        current = store._read(path, binding.request.avd)
+        if current is None or current.state is not ReservationState.STOPPING:
+            return False
+        if current.recovery_digest != binding.digest:
+            return False
+        if not _reservation_matches_binding(current, binding):
+            return False
+        if not _owner_record_matches(binding):
+            return False
+        if _matching_recovery_record(binding, allow_complete=False) is None:
+            return False
+        store._write_atomic(path, replace(current, state=ReservationState.ERROR, ready=False))
+        return True
 
 
 def update_recovery(

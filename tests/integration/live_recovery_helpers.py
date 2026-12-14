@@ -26,6 +26,7 @@ def owned_error_session(tmp_path: Path, monkeypatch) -> tuple[Path, ReservationS
     folder = tmp_path / "owned-session"
     reservations = ReservationStore(tmp_path / "reservations")
     monkeypatch.setenv(OWNER_ENV, OWNER)
+    monkeypatch.setenv("TICKETS_SHARED_DRIVER_GENERATION", GENERATION)
     monkeypatch.setenv(RESERVATION_DIR_ENV, str(reservations.directory))
     assert reservations.acquire(AVD, OWNER, GENERATION, folder) is not None
     assert OwnedSession(OWNER, GENERATION, AVD, folder).create_owner_record()
@@ -62,6 +63,38 @@ def start_recovery(folder: Path, request: Path) -> subprocess.Popen:
 def recover(folder: Path, request: Path, generation: str = GENERATION):
     return subprocess.run(
         recovery_args(folder, request, generation),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=os.environ.copy(),
+    )
+
+
+def stop_owned_args(
+    folder: Path,
+    *,
+    request: Path | None = None,
+    generation: str | None = None,
+) -> list[str]:
+    """Build the compatibility stop command with optional first-recovery evidence."""
+    arguments = [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder)]
+    if generation is not None:
+        arguments.extend(("--expected-generation", generation))
+    if request is not None:
+        arguments.extend(("--restore-request", str(request)))
+    return arguments
+
+
+def stop_owned(
+    folder: Path,
+    *,
+    request: Path | None = None,
+    generation: str | None = None,
+):
+    """Run one stop-owned CLI call in the current test's isolated environment."""
+    return subprocess.run(
+        stop_owned_args(folder, request=request, generation=generation),
         cwd=ROOT,
         capture_output=True,
         text=True,

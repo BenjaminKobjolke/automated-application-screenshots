@@ -108,6 +108,7 @@ class RecoveryReason(str, Enum):
     BOOT_TIMEOUT = "boot_timeout"
     RESTORATION_FAILED = "restoration_failed"
     SHUTDOWN_UNCONFIRMED = "shutdown_unconfirmed"
+    RESTORATION_REQUEST_REQUIRED = "restoration_request_required"
     INVALID_REQUEST = "invalid_request"
 
 

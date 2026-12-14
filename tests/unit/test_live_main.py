@@ -83,7 +83,14 @@ def test_live_status_rejects_conflicting_modes(monkeypatch, arguments):
 def test_live_main_dispatches_stop_owned_and_status(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(live_main, "owned_status", lambda folder: calls.append(("status", folder)) or {"ok": True})
-    monkeypatch.setattr(live_main, "cleanup_owned", lambda folder, owner: calls.append(("cleanup", folder, owner)) or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})())
+    monkeypatch.setattr(
+        live_main,
+        "dispatch_owned_stop",
+        lambda folder, owner, *_args, **_kwargs: calls.append(
+            ("cleanup", folder, owner)
+        )
+        or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})(),
+    )
     monkeypatch.setattr(live_main, "_owner_from_environment", lambda: "caller")
 
     assert run_main(monkeypatch, "--live-stop-owned", str(tmp_path)) == 0
@@ -113,10 +120,13 @@ def test_recovery_one_shot_bypasses_config_and_idle_checks(monkeypatch, tmp_path
 
 def test_expected_generation_is_optional_for_owned_stop(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.delenv("TICKETS_SHARED_DRIVER_GENERATION", raising=False)
     monkeypatch.setattr(
         live_main,
-        "cleanup_owned",
-        lambda folder, owner, **kwargs: calls.append((folder, owner, kwargs))
+        "dispatch_owned_stop",
+        lambda folder, owner, generation, request, **_kwargs: calls.append(
+            (folder, owner, generation, request)
+        )
         or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})(),
     )
     monkeypatch.setattr(live_main, "_owner_from_environment", lambda: "caller")
@@ -126,7 +136,46 @@ def test_expected_generation_is_optional_for_owned_stop(monkeypatch, tmp_path):
         "--live-stop-owned", str(tmp_path),
         "--expected-generation", "generation-a",
     ) == 0
-    assert calls == [(str(tmp_path), "caller", {"expected_generation": "generation-a"})]
+    assert calls == [(str(tmp_path), "caller", "generation-a", None)]
+
+
+def test_owned_stop_reads_generation_from_environment_and_forwards_request(
+    monkeypatch, tmp_path
+):
+    calls = []
+    monkeypatch.setenv("TICKETS_SHARED_DRIVER_GENERATION", "generation-a")
+    monkeypatch.setattr(live_main, "_owner_from_environment", lambda: "caller")
+    monkeypatch.setattr(
+        live_main,
+        "dispatch_owned_stop",
+        lambda folder, owner, generation, request_file, **kwargs: calls.append(
+            (folder, owner, generation, request_file, kwargs["environment_generation"])
+        )
+        or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})(),
+        raising=False,
+    )
+
+    assert run_main(
+        monkeypatch,
+        "--live-stop-owned", str(tmp_path),
+        "--restore-request", str(tmp_path / "restore.json"),
+    ) == 0
+
+    assert calls == [
+        (str(tmp_path), "caller", None, str(tmp_path / "restore.json"), "generation-a")
+    ]
+
+
+def test_owned_stop_rejects_conflicting_generation_inputs_before_dispatch(monkeypatch, tmp_path):
+    monkeypatch.setenv("TICKETS_SHARED_DRIVER_GENERATION", "generation-env")
+
+    result = run_main(
+        monkeypatch,
+        "--live-stop-owned", str(tmp_path),
+        "--expected-generation", "generation-arg",
+    )
+
+    assert result == 2
 
 
 @pytest.mark.parametrize(
@@ -143,6 +192,12 @@ def test_recovery_options_require_a_complete_unambiguous_one_shot(monkeypatch, a
     with pytest.raises(SystemExit) as error:
         run_main(monkeypatch, *arguments)
 
+    assert error.value.code == 2
+
+
+def test_restore_request_is_allowed_for_owned_stop_but_not_ordinary_stop(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit) as error:
+        run_main(monkeypatch, "--live-stop", str(tmp_path), "--restore-request", "request.json")
     assert error.value.code == 2
 
 

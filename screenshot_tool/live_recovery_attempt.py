@@ -53,12 +53,15 @@ class RecoveryAttempt:
     stopper: Stopper
 
 
-def _failed(reason: RecoveryReason, binding: RecoveryBinding, progress: RestorationProgress) -> RecoveryResult:
+def _failed(
+    attempt: RecoveryAttempt, reason: RecoveryReason, progress: RestorationProgress
+) -> RecoveryResult:
+    attempt.store.fail_recovery(attempt.binding)
     return result(
         reason,
         RecoveryAction.FAILED,
         1,
-        binding=binding,
+        binding=attempt.binding,
         progress=progress,
         complete=is_complete(progress),
     )
@@ -150,6 +153,7 @@ def _attempt_failed(
 ) -> RecoveryResult:
     """Refuse on an unowned occupant; otherwise stop what was opened and keep the claim."""
     if is_occupied(error):
+        attempt.store.fail_recovery(attempt.binding)
         return result(
             RecoveryReason.OCCUPIED,
             RecoveryAction.REFUSED,
@@ -163,15 +167,15 @@ def _attempt_failed(
         reason = RecoveryReason.SHUTDOWN_UNCONFIRMED
     latest = attempt.recovery_store.read()
     progress = latest.record.progress if latest.record is not None else progress
-    return _failed(reason, attempt.binding, progress)
+    return _failed(attempt, reason, progress)
 
 
 def _finish_attempt(
     attempt: RecoveryAttempt, device: RecoveredDevice | None, progress: RestorationProgress
 ) -> RecoveryResult:
     if device is not None and stop_recovered_device(device, attempt.current, attempt.stopper) is not None:
-        return _failed(RecoveryReason.SHUTDOWN_UNCONFIRMED, attempt.binding, progress)
+        return _failed(attempt, RecoveryReason.SHUTDOWN_UNCONFIRMED, progress)
     receipt = attempt.recovery_store.mark_complete(attempt.binding)
     if receipt.status is not RecoveryReadStatus.MATCH or receipt.record is None:
-        return _failed(RecoveryReason.OWNERSHIP_UNVERIFIABLE, attempt.binding, progress)
+        return _failed(attempt, RecoveryReason.OWNERSHIP_UNVERIFIABLE, progress)
     return finish_receipt(attempt.store, attempt.recovery_store, attempt.binding, receipt.record.progress)

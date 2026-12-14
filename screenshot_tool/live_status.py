@@ -15,6 +15,7 @@ _CAPABILITIES = {
     "partial_start_cleanup": True,
     "exclusive_avd_reservation": True,
     "recover_owned": True,
+    "stop_owned_error_recovery": True,
     "adapter_restoration": True,
 }
 

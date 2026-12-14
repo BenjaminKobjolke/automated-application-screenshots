@@ -182,6 +182,12 @@ class ReservationStore:
 
         return update_recovery(self, binding, server=server, emulator=emulator, serial=serial)
 
+    def fail_recovery(self, binding: RecoveryBinding) -> bool:
+        """Return an uncertain exact recovery attempt to ERROR while preserving its claim."""
+        from screenshot_tool.live_recovery_reservation import fail_recovery
+
+        return fail_recovery(self, binding)
+
     def finalize_recovery(
         self, binding: RecoveryBinding, *, recovery_store: RecoveryStore
     ) -> bool:

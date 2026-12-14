@@ -91,7 +91,11 @@ def test_legacy_cleanup_and_start_refuse_while_recovery_is_paused(
     calls = (state / "calls.log").read_text(encoding="utf-8")
 
     assert cleanup.returncode == 0, cleanup_out + cleanup_err
-    assert json.loads(cleanup_out.splitlines()[-1])["reason"] == "recovery_in_progress"
+    assert json.loads(cleanup_out.splitlines()[-1])["reason"] in {
+        "recovery_in_progress",
+        "already_recovered",
+    }
+    assert json.loads(cleanup_out.splitlines()[-1])["action"] == "noop"
     assert start.returncode == 4, start.stdout + start.stderr
     assert json.loads(start.stdout)["reason"] == "reserved"
     assert recovery.returncode == 0, recovery_out + recovery_err

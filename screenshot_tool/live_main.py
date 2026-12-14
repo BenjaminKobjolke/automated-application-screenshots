@@ -13,8 +13,8 @@ from typing import TextIO
 from .app_logger import AppLogger
 from .live_cli import LiveCLI
 from .live_config import LiveSettings, LiveTarget
-from .live_owned_cleanup import cleanup_owned
-from .live_ownership import OWNER_ENV
+from .live_owned_stop_dispatch import dispatch_owned_stop
+from .live_ownership import OWNER_ENV, read_generation_from_environment
 from .live_recovery_cli import recover_owned_cli
 from .live_session import LiveSession
 from .live_status import owned_status
@@ -97,8 +97,8 @@ def _validate_owned_args(parser: argparse.ArgumentParser, args: argparse.Namespa
     if args.live_recover_owned is not None:
         if not args.expected_generation or not args.restore_request:
             parser.error("--live-recover-owned requires --expected-generation and --restore-request")
-    elif args.restore_request is not None:
-        parser.error("--restore-request requires --live-recover-owned")
+    elif args.restore_request is not None and args.live_stop_owned is None:
+        parser.error("--restore-request requires --live-stop-owned or --live-recover-owned")
     owned_command_given = args.live_stop_owned is not None or args.live_recover_owned is not None
     if args.expected_generation is not None and not owned_command_given:
         parser.error("--expected-generation requires --live-stop-owned or --live-recover-owned")
@@ -173,14 +173,13 @@ def dispatch_one_shot(args: argparse.Namespace) -> int:
     if args.live_stop is not None:
         return live_detached.stop(args.live_stop)
     if args.live_stop_owned is not None:
-        if args.expected_generation is None:
-            result = cleanup_owned(args.live_stop_owned, _owner_from_environment())
-        else:
-            result = cleanup_owned(
-                args.live_stop_owned,
-                _owner_from_environment(),
-                expected_generation=args.expected_generation,
-            )
+        result = dispatch_owned_stop(
+            args.live_stop_owned,
+            _owner_from_environment(),
+            args.expected_generation,
+            args.restore_request,
+            environment_generation=read_generation_from_environment(),
+        )
         print(json.dumps(result.to_data(), separators=(",", ":")))
         return result.exit_code
     if args.live_recover_owned is not None:

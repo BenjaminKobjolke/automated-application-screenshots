@@ -7,7 +7,13 @@ import json
 import pytest
 from android_fake_helpers import install_fake_android, seed_avd_state
 from live_detached_helpers import running
-from live_recovery_helpers import AVD, OWNER, owned_error_session, recover, request_file
+from live_recovery_helpers import (
+    AVD,
+    OWNER,
+    owned_error_session,
+    recover,
+    request_file,
+)
 
 from screenshot_tool.live_ownership import OWNER_ENV
 
