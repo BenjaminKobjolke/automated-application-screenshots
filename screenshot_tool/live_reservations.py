@@ -6,15 +6,19 @@ import hashlib
 import json
 import os
 import tempfile
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from screenshot_tool.app_logger import AppLogger
 from screenshot_tool.file_lock import file_lock
 from screenshot_tool.live_ownership import RESERVATION_DIR_ENV
 from screenshot_tool.process_tree import ProcessIdentity
+
+if TYPE_CHECKING:
+    from screenshot_tool.live_recovery_store import RecoveryBinding, RecoveryStore
 
 
 class ReservationState(str, Enum):
@@ -39,6 +43,7 @@ class AvdReservation:
     server: ProcessIdentity | None = None
     emulator: ProcessIdentity | None = None
     serial: str | None = None
+    recovery_digest: str | None = None
 
     def names_generation(self, generation: str) -> bool:
         """Return true when this readable reservation still belongs to the generation."""
@@ -65,6 +70,12 @@ class ReservationStore:
     def reservation_path(self, avd: str) -> Path:
         """Return the deterministic path used for an AVD reservation."""
         return self.directory / f"avd-{self._key(avd)}.json"
+
+    def owned_cleanup_lock(self) -> AbstractContextManager[None]:
+        """Return the shared bounded lock used by legacy cleanup and recovery."""
+        from screenshot_tool.live_recovery_types import RECOVERY_LOCK_SECONDS
+
+        return file_lock(self.directory / "owned-cleanup.lock", timeout=RECOVERY_LOCK_SECONDS)
 
     def acquire(self, avd: str, owner: str, generation: str, folder: Path) -> AvdReservation | None:
         """Atomically create a starting reservation, or return None when occupied."""
@@ -101,7 +112,11 @@ class ReservationStore:
         path = self.reservation_path(avd)
         with file_lock(path.with_suffix(".lock")):
             current = self._read(path, avd)
-            if current is None or not current.names_generation(generation):
+            if current is None:
+                return False
+            if not current.names_generation(generation):
+                return False
+            if current.recovery_digest is not None:
                 return False
             # Once cleanup fences a generation, only its stop/error transitions may land.
             if current.state is ReservationState.STOPPING and (
@@ -139,10 +154,41 @@ class ReservationStore:
         path = self.reservation_path(avd)
         with file_lock(path.with_suffix(".lock")):
             current = self._read(path, avd)
-            if current is None or not current.names_generation(generation):
+            if current is None:
+                return False
+            if not current.names_generation(generation):
+                return False
+            if current.recovery_digest is not None:
                 return False
             path.unlink(missing_ok=True)
             return True
+
+    def claim_recovery(self, binding: RecoveryBinding) -> bool:
+        """Fence only a fully evidenced error reservation for the exact recovery request."""
+        from screenshot_tool.live_recovery_reservation import claim_recovery
+
+        return claim_recovery(self, binding)
+
+    def update_recovery(
+        self,
+        binding: RecoveryBinding,
+        *,
+        server: ProcessIdentity | None = None,
+        emulator: ProcessIdentity | None = None,
+        serial: str | None = None,
+    ) -> bool:
+        """Update recorded resources only while this exact recovery claim remains fenced."""
+        from screenshot_tool.live_recovery_reservation import update_recovery
+
+        return update_recovery(self, binding, server=server, emulator=emulator, serial=serial)
+
+    def finalize_recovery(
+        self, binding: RecoveryBinding, *, recovery_store: RecoveryStore
+    ) -> bool:
+        """Release the exact recovery claim after its durable completion receipt exists."""
+        from screenshot_tool.live_recovery_reservation import finalize_recovery
+
+        return finalize_recovery(self, binding, recovery_store=recovery_store)
 
     def list(self) -> list[AvdReservation]:
         """List all reservation files, including corrupt files represented as errors."""
@@ -185,6 +231,7 @@ class ReservationStore:
             server=cls._identity(data.get("server")),
             emulator=cls._identity(data.get("emulator")),
             serial=data.get("serial"),
+            recovery_digest=data.get("recovery_digest"),
         )
 
     @classmethod

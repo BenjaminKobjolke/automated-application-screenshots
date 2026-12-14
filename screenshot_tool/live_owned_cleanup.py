@@ -6,11 +6,13 @@ import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from screenshot_tool.file_lock import file_lock
-from screenshot_tool.live_control import SessionFile, SessionGone, send_line
+from screenshot_tool.live_control import SessionFile, SessionGone, send_line, session_bound_to
 from screenshot_tool.live_owned_stop import SHUTDOWN_TIMEOUT_SECONDS, stop_reservation_processes
 from screenshot_tool.live_ownership import LiveOwner, OwnedSession
 from screenshot_tool.live_reservations import AvdReservation, ReservationState, ReservationStore
+from screenshot_tool.process_tree import ProcessObservationKind, observe_process
+
+_RECOVERY_FILE_NAME = "live-recovery.json"
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ def cleanup_owned(
     owner: str | LiveOwner | None,
     *,
     store: ReservationStore | None = None,
+    expected_generation: str | None = None,
 ) -> OwnedCleanupResult:
     """Stop and release only resources recorded for this caller's generation."""
     try:
@@ -59,16 +62,18 @@ def cleanup_owned(
     directory = Path(folder).expanduser().resolve()
     if not directory.is_dir():
         return _noop("folder_absent")
-
     reservations = store or ReservationStore()
     reservations.directory.mkdir(parents=True, exist_ok=True)
-    lock_path = reservations.directory / "owned-cleanup.lock"
-    with file_lock(lock_path):
+    with reservations.owned_cleanup_lock():
+        if (directory / _RECOVERY_FILE_NAME).exists():
+            return _noop("recovery_in_progress")
         record = OwnedSession.read_owner_record(directory)
         session = SessionFile.read(directory)
         if record is None and session is not None:
             return _noop("ordinary_session")
-        owned = _reservations_for_folder(reservations, directory, caller, record)
+        owned = _reservations_for_folder(
+            reservations, directory, caller, record, expected_generation
+        )
         if not owned:
             return _noop("not_owned")
 
@@ -88,8 +93,20 @@ def _stop_and_release(
         return _fail_all(store, owned, "reservation_changed")
 
     if has_session:
-        with contextlib.suppress(SessionGone):
-            send_line(directory, '{"command":"stop"}', timeout=SHUTDOWN_TIMEOUT_SECONDS)
+        record = OwnedSession.read_owner_record(directory)
+        server_reservation = next(
+            (
+                reservation
+                for reservation in fenced
+                if record is not None
+                and reservation.generation == record.generation
+                and reservation.avd == record.avd
+            ),
+            None,
+        )
+        if server_reservation is not None:
+            with contextlib.suppress(SessionGone):
+                _send_owned_stop(store, directory, server_reservation)
 
     for reservation in fenced:
         failure = stop_reservation_processes(reservation)
@@ -98,7 +115,13 @@ def _stop_and_release(
 
     current_record = OwnedSession.read_owner_record(directory)
     if current_record is not None and _record_matches(current_record, caller, fenced):
-        SessionFile.remove(directory)
+        session = SessionFile.read(directory)
+        server = next(
+            (reservation.server for reservation in fenced if reservation.generation == current_record.generation),
+            None,
+        )
+        if session_bound_to(session, server):
+            SessionFile.remove(directory)
         (directory / "live-owner.json").unlink(missing_ok=True)
 
     for reservation in fenced:
@@ -106,6 +129,31 @@ def _stop_and_release(
             return _fail_all(store, fenced, "reservation_release_unconfirmed")
 
     return OwnedCleanupResult(True, "stopped", "owned_resources_cleaned")
+
+
+def _send_owned_stop(
+    store: ReservationStore, directory: Path, fenced: AvdReservation
+) -> None:
+    """Dispatch only through a session file still bound to the current recorded server."""
+    server = fenced.server
+    if server is None:
+        return
+    current = store.held_avd(fenced.avd)
+    if current is None or not _same_holder(current, fenced):
+        return
+    session = SessionFile.read(directory)
+    if session is None or session.pid != server.pid:
+        return
+    if observe_process(server).kind is not ProcessObservationKind.MATCHING:
+        return
+    if SessionFile.read(directory) != session:
+        return
+    send_line(
+        directory,
+        '{"command":"stop"}',
+        timeout=SHUTDOWN_TIMEOUT_SECONDS,
+        expected_session=session,
+    )
 
 
 def _fence(store: ReservationStore, owned: list[AvdReservation]) -> list[AvdReservation] | None:
@@ -126,15 +174,20 @@ def _reservations_for_folder(
     folder: Path,
     owner: LiveOwner,
     record: OwnedSession | None,
+    expected_generation: str | None,
 ) -> list[AvdReservation]:
     """Find this owner's reservations by both their folder and record generation."""
-    if record is not None and record.owner != owner.value:
+    if record is not None and (
+        record.owner != owner.value
+        or (expected_generation is not None and record.generation != expected_generation)
+    ):
         return []
     target_folder = str(folder.resolve())
     matches = [
         reservation
         for reservation in store.list()
         if reservation.owner == owner.value
+        and (expected_generation is None or reservation.generation == expected_generation)
         and reservation.folder
         and _same_folder(reservation.folder, target_folder)
     ]
@@ -152,6 +205,15 @@ def _reload_fenced(
             return None
         reloaded.append(current)
     return reloaded
+
+
+def _same_holder(current: AvdReservation, fenced: AvdReservation) -> bool:
+    """Whether the held reservation is still the fenced generation, owner and server."""
+    return (
+        current.generation == fenced.generation
+        and current.owner == fenced.owner
+        and current.server == fenced.server
+    )
 
 
 def _same_folder(first: str, second: str) -> bool:

@@ -24,6 +24,9 @@ def test_status_lists_capabilities_and_hides_session_secrets(tmp_path, monkeypat
 
     assert result["schema_version"] == 1
     assert result["capabilities"]["stop_owned"] is True
+    assert result["capabilities"]["recover_owned"] is True
+    assert result["capabilities"]["adapter_restoration"] is True
+    assert result["recovery_schema_version"] == 1
     assert result["session"] == {
         "kind": "owned",
         "owner_matches": True,
@@ -64,3 +67,43 @@ def test_status_marks_corrupt_reservation_as_error(tmp_path, monkeypatch):
 
     assert result["reservations"][0]["state"] == ReservationState.ERROR.value
     assert result["reservations"][0]["ready"] is False
+
+
+def test_status_exposes_recovery_progress_only_to_the_matching_owner(tmp_path, monkeypatch):
+    from screenshot_tool.live_recovery_state import RecoveryBinding
+    from screenshot_tool.live_recovery_store import RecoveryStore
+    from screenshot_tool.live_recovery_types import RecoveryRequest
+
+    folder = tmp_path / "session"
+    folder.mkdir()
+    owner_record = OwnedSession("caller-a", "generation-a", "Pixel_9_Demos", folder)
+    assert owner_record.create_owner_record()
+    store = ReservationStore(tmp_path / "reservations")
+    assert store.acquire(owner_record.avd, owner_record.owner, owner_record.generation, folder)
+    request = RecoveryRequest.model_validate(
+        {
+            "schema_version": 1,
+            "avd": owner_record.avd,
+            "restoration": {
+                "uninstall_package": "com.example.validation",
+                "rotation": None,
+                "network_enabled": None,
+            },
+        }
+    )
+    assert RecoveryStore(folder).begin(
+        RecoveryBinding(
+            LiveOwner.parse(owner_record.owner),
+            owner_record.generation,
+            folder,
+            request,
+        )
+    ).record is not None
+
+    monkeypatch.setenv("TICKETS_SHARED_DRIVER_OWNER", "caller-a")
+    own_status = owned_status(folder, store=store)
+    assert own_status["session"]["recovery"]["restoration"]["uninstall_package"] == "pending"
+
+    monkeypatch.setenv("TICKETS_SHARED_DRIVER_OWNER", "caller-b")
+    foreign_status = owned_status(folder, store=store)
+    assert "recovery" not in foreign_status["session"]

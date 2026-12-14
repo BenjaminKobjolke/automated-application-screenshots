@@ -1,0 +1,198 @@
+"""Sanitized replies and small identity-safe helpers for recovery coordination."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from screenshot_tool.live_control import SessionFile, session_bound_to
+from screenshot_tool.live_ownership import OwnedSession
+from screenshot_tool.live_recovery_device import RecoveredDevice
+from screenshot_tool.live_recovery_state import RecoveryBinding, RecoveryRead, RecoveryReadStatus
+from screenshot_tool.live_recovery_store import RecoveryStore
+from screenshot_tool.live_recovery_types import (
+    ObligationStatus,
+    RecoveryAction,
+    RecoveryReason,
+    RecoveryReply,
+    RestorationProgress,
+)
+from screenshot_tool.live_reservations import AvdReservation, ReservationState, ReservationStore
+
+
+@dataclass(frozen=True)
+class RecoveryResult:
+    """Public JSON reply and its process exit code."""
+
+    reply: RecoveryReply
+    exit_code: int
+
+
+def remove_matching_metadata(binding: RecoveryBinding, recovery_store: RecoveryStore) -> None:
+    """Remove only this receipted generation's session and owner markers."""
+    read = recovery_store.read()
+    if read.record is None:
+        return
+    owner_record = OwnedSession.read_owner_record(binding.folder)
+    if owner_record is not None and owner_record.matches(
+        owner=binding.owner.value,
+        generation=binding.expected_generation,
+        avd=binding.request.avd,
+        folder=binding.folder,
+    ):
+        session = SessionFile.read(binding.folder)
+        if session_bound_to(session, read.record.server):
+            SessionFile.remove(binding.folder)
+        (binding.folder / "live-owner.json").unlink(missing_ok=True)
+
+
+def stop_recovered_device(
+    device: RecoveredDevice,
+    original: AvdReservation,
+    stopper: Callable[[AvdReservation], str | None],
+) -> str | None:
+    """Stop the exact recovery-bound process and serial without server fallback."""
+    reservation = AvdReservation(
+        owner=original.owner,
+        generation=original.generation,
+        avd=original.avd,
+        folder=original.folder,
+        state=ReservationState.STOPPING,
+        server=None,
+        emulator=device.emulator,
+        serial=device.serial,
+    )
+    return stopper(reservation)
+
+
+def reservation_matches(reservation: AvdReservation, binding: RecoveryBinding) -> bool:
+    """Check every persisted reservation field against the caller's authority."""
+    return (
+        reservation.owner == binding.owner.value
+        and reservation.generation == binding.expected_generation
+        and reservation.avd == binding.request.avd
+        and reservation.folder == str(binding.folder.resolve())
+    )
+
+
+def record_matches_binding(record: object, binding: RecoveryBinding) -> bool:
+    """Check every sidecar authority field against the immutable recovery binding."""
+    return (
+        getattr(record, "owner", None) == binding.owner.value
+        and getattr(record, "expected_generation", None) == binding.expected_generation
+        and getattr(record, "folder", None) == str(binding.folder.resolve())
+        and getattr(record, "request", None) == binding.request
+        and getattr(record, "request_digest", None) == binding.digest
+    )
+
+
+def save_progress(
+    recovery_store: RecoveryStore,
+    binding: RecoveryBinding,
+    progress: RestorationProgress,
+) -> bool:
+    """Persist one monotonic obligation update for this recovery binding."""
+    return recovery_store.save_progress(binding, progress).status is RecoveryReadStatus.MATCH
+
+
+def failure_reason(error: Exception) -> RecoveryReason:
+    """Map private errors to the stable vocabulary the caller can safely read."""
+    message = str(error).lower()
+    if "process identity" in message or "process inventory" in message:
+        return RecoveryReason.PROCESS_IDENTITY_UNREADABLE
+    if "device inventory" in message:
+        return RecoveryReason.DEVICE_INVENTORY_UNREADABLE
+    if "offline" in message:
+        return RecoveryReason.DEVICE_OFFLINE
+    if "avd identity" in message:
+        return RecoveryReason.AVD_IDENTITY_UNCONFIRMED
+    if "boot" in message or isinstance(error, subprocess.TimeoutExpired):
+        return RecoveryReason.BOOT_TIMEOUT
+    if "restoration" in message:
+        return RecoveryReason.RESTORATION_FAILED
+    return RecoveryReason.DEVICE_INVENTORY_UNREADABLE
+
+
+def is_occupied(error: Exception) -> bool:
+    """Recognize an unowned same-AVD occupant as a safe refusal."""
+    message = str(error).lower()
+    return any(
+        phrase in message
+        for phrase in (
+            "occupied by an unowned emulator",
+            "occupied without its recorded process",
+        )
+    )
+
+
+def is_complete(progress: RestorationProgress) -> bool:
+    """Return whether all requested restoration obligations are confirmed."""
+    return all(status is not ObligationStatus.PENDING for status in progress.model_dump().values())
+
+
+def result(
+    reason: RecoveryReason,
+    action: RecoveryAction,
+    exit_code: int,
+    *,
+    binding: RecoveryBinding | None = None,
+    progress: RestorationProgress | None = None,
+    released: bool = False,
+    complete: bool = False,
+) -> RecoveryResult:
+    """Create a typed, sanitized public result."""
+    reply = RecoveryReply(
+        ok=exit_code == 0,
+        action=action,
+        reason=reason,
+        restoration_complete=complete,
+        released=released,
+        matched_generation=binding.expected_generation if binding else None,
+        avd=binding.request.avd if binding else None,
+        request_digest=binding.digest if binding else None,
+        restoration=progress,
+    )
+    return RecoveryResult(reply, exit_code)
+
+
+def has_matching_receipt(read: RecoveryRead, binding: RecoveryBinding) -> bool:
+    """Return whether a valid sidecar holds this binding's completion receipt."""
+    return (
+        read.status is RecoveryReadStatus.VALID
+        and read.record is not None
+        and read.record.completion_receipt
+        and record_matches_binding(read.record, binding)
+    )
+
+
+def finish_receipt(
+    reservations: ReservationStore,
+    recovery_store: RecoveryStore,
+    binding: RecoveryBinding,
+    progress: RestorationProgress,
+) -> RecoveryResult:
+    """Remove receipted metadata, then release the exact reservation last."""
+    try:
+        remove_matching_metadata(binding, recovery_store)
+        released = reservations.finalize_recovery(binding, recovery_store=recovery_store)
+    except OSError:
+        released = False
+    if not released:
+        return result(
+            RecoveryReason.SHUTDOWN_UNCONFIRMED,
+            RecoveryAction.FAILED,
+            1,
+            binding=binding,
+            progress=progress,
+            complete=True,
+        )
+    return result(
+        RecoveryReason.OWNED_RESOURCES_CLEANED,
+        RecoveryAction.STOPPED,
+        0,
+        binding=binding,
+        progress=progress,
+        released=True,
+        complete=True,
+    )

@@ -63,6 +63,24 @@ def test_ordinary_start_refuses_an_owned_folder_without_removing_records(monkeyp
     assert owner_record.read_bytes() == original
 
 
+def test_ordinary_start_refuses_a_recovery_sidecar_without_removing_it(monkeypatch, tmp_path):
+    folder = tmp_path / "session"
+    folder.mkdir()
+    sidecar = folder / "live-recovery.json"
+    sidecar.write_text("pending recovery", encoding="utf-8")
+    before = sidecar.read_bytes()
+    start_server = MagicMock(spec=live_owned_start.spawn_server)
+    monkeypatch.setattr(live_owned_start, "spawn_server", start_server)
+    output = io.StringIO()
+
+    result = live_detached.start(folder, _settings(tmp_path), output)
+
+    assert result == 4
+    assert json.loads(output.getvalue())["reason"] == "folder_in_use"
+    assert sidecar.read_bytes() == before
+    start_server.assert_not_called()
+
+
 def test_send_with_wrong_owner_is_a_noop(monkeypatch, tmp_path):
     folder = tmp_path / "session"
     reservations = tmp_path / "reservations"
@@ -74,6 +92,40 @@ def test_send_with_wrong_owner_is_a_noop(monkeypatch, tmp_path):
     output = io.StringIO()
 
     result = live_detached.send(folder, '{"command":"read_text"}', output)
+
+    assert result == 4
+    assert json.loads(output.getvalue())["reason"] == "not_owner"
+    send.assert_not_called()
+
+
+def test_control_access_refuses_while_recovery_sidecar_exists(monkeypatch, tmp_path):
+    folder = tmp_path / "session"
+    folder.mkdir()
+    (folder / "live-recovery.json").write_text("pending", encoding="utf-8")
+    monkeypatch.setenv(OWNER_ENV, "caller-a")
+    send = MagicMock(spec=live_detached.send_line)
+    monkeypatch.setattr(live_detached, "send_line", send)
+    output = io.StringIO()
+
+    result = live_detached.send(folder, '{"command":"read_text"}', output)
+
+    assert result == 4
+    assert json.loads(output.getvalue())["reason"] == "not_owner"
+    send.assert_not_called()
+
+
+def test_legacy_stop_refuses_while_recovery_sidecar_exists(monkeypatch, tmp_path):
+    folder = tmp_path / "session"
+    reservations = tmp_path / "reservations"
+    monkeypatch.setenv("SCREENSHOT_TOOL_RESERVATION_DIR", str(reservations))
+    monkeypatch.setenv(OWNER_ENV, "caller-a")
+    _owned(folder, reservations)
+    (folder / "live-recovery.json").write_text("pending", encoding="utf-8")
+    send = MagicMock(spec=live_detached.send_line)
+    monkeypatch.setattr(live_detached, "send_line", send)
+    output = io.StringIO()
+
+    result = live_detached.stop(folder, output)
 
     assert result == 4
     assert json.loads(output.getvalue())["reason"] == "not_owner"

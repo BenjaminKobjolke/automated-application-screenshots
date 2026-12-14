@@ -66,8 +66,11 @@ class RegistryGuard:
 
     def require_available(self, avd: str) -> None:
         """Raise when an owner or corrupt reservation holds the requested AVD."""
-        if self.store.held_avd(avd) is not None:
-            raise LiveError(f"Android AVD {avd} is reserved by an owned session")
+        reservation = self.store.held_avd(avd)
+        if reservation is not None:
+            owner_kind = "recovery" if reservation.recovery_digest is not None else "owned session"
+            article = "a" if owner_kind == "recovery" else "an"
+            raise LiveError(f"Android AVD {avd} is reserved by {article} {owner_kind}")
 
     def serial_is_available(self, avd: str) -> bool:
         """Return whether the AVD associated with a listed serial can be used."""

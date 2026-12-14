@@ -1,12 +1,13 @@
 """Focused tests for the public live CLI modes."""
 
+import io
 import json
 from argparse import Namespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from screenshot_tool import live_main, main
+from screenshot_tool import live_main, live_recovery_cli, main
 from screenshot_tool.live_cli import LiveCLI
 from screenshot_tool.live_config import LiveSettings, LiveTarget
 from screenshot_tool.live_session import LiveSession
@@ -88,6 +89,78 @@ def test_live_main_dispatches_stop_owned_and_status(monkeypatch, tmp_path):
     assert run_main(monkeypatch, "--live-stop-owned", str(tmp_path)) == 0
     assert run_main(monkeypatch, "--live-status", str(tmp_path)) == 0
     assert calls == [("cleanup", str(tmp_path), "caller"), ("status", str(tmp_path))]
+
+
+def test_recovery_one_shot_bypasses_config_and_idle_checks(monkeypatch, tmp_path):
+    calls = []
+
+    def dispatch(folder, generation, request_file):
+        calls.append((folder, generation, request_file))
+        return 0
+
+    monkeypatch.setattr(live_main, "recover_owned_cli", dispatch, raising=False)
+    monkeypatch.setattr("screenshot_tool.main.config.load_config", lambda *_: pytest.fail("loaded config"))
+    monkeypatch.setattr("screenshot_tool.main.idle_guard.warn_if_active", lambda: pytest.fail("checked idle"))
+
+    assert run_main(
+        monkeypatch,
+        "--live-recover-owned", str(tmp_path),
+        "--expected-generation", "generation-a",
+        "--restore-request", str(tmp_path / "restore.json"),
+    ) == 0
+    assert calls == [(str(tmp_path), "generation-a", str(tmp_path / "restore.json"))]
+
+
+def test_expected_generation_is_optional_for_owned_stop(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        live_main,
+        "cleanup_owned",
+        lambda folder, owner, **kwargs: calls.append((folder, owner, kwargs))
+        or type("R", (), {"to_data": lambda _self: {"ok": True}, "exit_code": 0})(),
+    )
+    monkeypatch.setattr(live_main, "_owner_from_environment", lambda: "caller")
+
+    assert run_main(
+        monkeypatch,
+        "--live-stop-owned", str(tmp_path),
+        "--expected-generation", "generation-a",
+    ) == 0
+    assert calls == [(str(tmp_path), "caller", {"expected_generation": "generation-a"})]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--live-recover-owned", "folder", "--restore-request", "request.json"],
+        ["--live-recover-owned", "folder", "--expected-generation", "g"],
+        ["--expected-generation", "g"],
+        ["--restore-request", "request.json"],
+        ["--live-recover-owned", "folder", "--expected-generation", "g", "--restore-request", "request.json", "--live-status"],
+    ],
+)
+def test_recovery_options_require_a_complete_unambiguous_one_shot(monkeypatch, arguments):
+    with pytest.raises(SystemExit) as error:
+        run_main(monkeypatch, *arguments)
+
+    assert error.value.code == 2
+
+
+def test_recovery_cli_sanitizes_invalid_request_file(tmp_path):
+    request_file = tmp_path / "restore.json"
+    request_file.write_text('{"token":"do-not-echo"}', encoding="utf-8")
+    output = io.StringIO()
+
+    result = live_recovery_cli.recover_owned_cli(
+        str(tmp_path), "generation-a", str(request_file), output=output
+    )
+
+    reply = json.loads(output.getvalue())
+    assert result == 2
+    assert reply["operation"] == "recover_owned"
+    assert reply["reason"] == "invalid_request"
+    assert reply["restoration_complete"] is False
+    assert "do-not-echo" not in output.getvalue()
 
 
 def test_live_start_rejects_target_options_without_live_mode(monkeypatch):

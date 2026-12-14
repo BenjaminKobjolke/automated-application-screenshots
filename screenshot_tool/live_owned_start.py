@@ -28,6 +28,7 @@ from screenshot_tool.process_tree import ProcessIdentity
 
 _SERVER_MODULE = "screenshot_tool.live_detached"
 _SESSION_FILE_NAME = "live-session.json"
+_RECOVERY_FILE_NAME = "live-recovery.json"
 _SESSION_FILE_TIMEOUT = 10.0
 _POLL_SECONDS = 0.05
 
@@ -97,12 +98,12 @@ def start_owned(
         )
         if response.get("ok") is True:
             return _write_ready(reservations, owned, response, output)
-        cleanup = _cleanup_after_failure(directory, caller, reservations, process)
+        cleanup = _cleanup_after_failure(directory, caller, reservations, process, generation)
         return _write_failure(response, cleanup, output)
     except Exception as error:
         if process is not None and identity is None:
             _terminate_child(process)
-        cleanup = _cleanup_after_failure(directory, caller, reservations, process)
+        cleanup = _cleanup_after_failure(directory, caller, reservations, process, generation)
         return _write_response(
             {
                 "ok": False,
@@ -115,9 +116,10 @@ def start_owned(
 
 
 def _folder_in_use(directory: Path) -> bool:
-    return (directory / "live-owner.json").exists() or (
-        directory / _SESSION_FILE_NAME
-    ).exists()
+    return any(
+        (directory / name).exists()
+        for name in ("live-owner.json", _SESSION_FILE_NAME, _RECOVERY_FILE_NAME)
+    )
 
 
 def _settings_data(settings: LiveSettings) -> dict[str, object]:
@@ -214,9 +216,12 @@ def _cleanup_after_failure(
     owner: LiveOwner,
     store: ReservationStore,
     process: subprocess.Popen[bytes] | None,
+    generation: str,
 ) -> OwnedCleanupResult:
     try:
-        cleanup = cleanup_owned(directory, owner, store=store)
+        cleanup = cleanup_owned(
+            directory, owner, store=store, expected_generation=generation
+        )
     except Exception:
         cleanup = OwnedCleanupResult(False, "failed", "cleanup_unconfirmed")
     if process is not None and not cleanup.ok:

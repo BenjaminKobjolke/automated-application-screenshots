@@ -50,8 +50,19 @@ class EmulatorLifecycleHost(Protocol):
     def _remove_reverse(self) -> None: ...
 
 
+class EmulatorCommandHost(Protocol):
+    """The executable lookup needed to construct an emulator invocation."""
+
+    def _emulator_path(self) -> str: ...
+
+
 def emulator_command(
-    host: EmulatorLifecycleHost, avd: str, headless: bool, gpu: str | None
+    host: EmulatorCommandHost,
+    avd: str,
+    headless: bool,
+    gpu: str | None,
+    *,
+    no_snapshot_load: bool = False,
 ) -> list[str]:
     """Build the emulator launch command shared by owned and unowned starts."""
     command = [host._emulator_path(), "-avd", avd]
@@ -60,6 +71,8 @@ def emulator_command(
         command.append("-no-window")
     # A pending crash report can block startup on a hidden consent dialog.
     command.extend(["-no-snapshot-save", "-crash-report-mode", "disabled"])
+    if no_snapshot_load:
+        command.append("-no-snapshot-load")
     return command
 
 

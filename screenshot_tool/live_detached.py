@@ -35,6 +35,7 @@ from .live_types import LiveError
 from .process_tree import kill_process_tree
 
 _SESSION_FILE_TIMEOUT = 10.0
+_RECOVERY_FILE_NAME = "live-recovery.json"
 _SERVER_MODULE = "screenshot_tool.live_detached"
 _ANDROID_START_STAGES = 4
 _OTHER_START_STAGES = 2
@@ -50,10 +51,9 @@ def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = No
         return _refusal(REASON_INVALID_OWNER, output)
     if owner is not None:
         return live_owned_start.start_owned(directory, settings, owner, output)
-    if (directory / "live-owner.json").exists():
-        return _refusal(REASON_FOLDER_IN_USE, output)
-    if settings.avd and ReservationStore().held_avd(settings.avd) is not None:
-        return _refusal(REASON_RESERVED, output)
+    blocker = _ordinary_start_blocker(directory, settings)
+    if blocker is not None:
+        return _refusal(blocker, output)
     session = SessionFile.read(directory)
     if session is not None and _is_server_process(session.pid):
         return _write_response(
@@ -126,7 +126,7 @@ def stop(folder: str | Path, output: TextIO | None = None) -> int:
     if reason is not None:
         return _refusal(reason, output)
     if owned_session is not None and owner is not None:
-        result = cleanup_owned(folder, owner)
+        result = cleanup_owned(folder, owner, expected_generation=owned_session.generation)
         return _write_response(result.to_data(), output, result.exit_code)
     session = SessionFile.read(folder)
     if session is None:
@@ -191,6 +191,17 @@ def _stop_or_kill(folder: str | Path, session: SessionFile) -> None:
     if _is_server_process(session.pid):
         kill_process_tree(session.pid)
     SessionFile.remove(folder)
+
+
+def _ordinary_start_blocker(directory: Path, settings: LiveSettings) -> str | None:
+    """Return the existing ownership/reservation refusal before ordinary startup."""
+    if (directory / _RECOVERY_FILE_NAME).exists():
+        return REASON_FOLDER_IN_USE
+    if (directory / "live-owner.json").exists():
+        return REASON_FOLDER_IN_USE
+    if settings.avd and ReservationStore().held_avd(settings.avd) is not None:
+        return REASON_RESERVED
+    return None
 
 
 def _is_server_process(pid: int) -> bool:

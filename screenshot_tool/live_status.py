@@ -14,6 +14,8 @@ _CAPABILITIES = {
     "stop_owned": True,
     "partial_start_cleanup": True,
     "exclusive_avd_reservation": True,
+    "recover_owned": True,
+    "adapter_restoration": True,
 }
 
 
@@ -32,6 +34,7 @@ def owned_status(
         "ok": True,
         "schema_version": STATUS_SCHEMA_VERSION,
         "capabilities": dict(_CAPABILITIES),
+        "recovery_schema_version": 1,
         "owner_variable": OWNER_ENV,
         "reservations": [
             _reservation_data(item, caller.value if caller else None) for item in reservations
@@ -92,4 +95,32 @@ def _session_data(
     if matches:
         data["generation"] = record.generation
         data["serial"] = reservation.serial if reservation is not None else None
+        recovery = _matching_recovery_progress(folder, record)
+        if recovery is not None:
+            data["recovery"] = recovery
     return data
+
+
+def _matching_recovery_progress(folder: Path, owner_record: OwnedSession) -> dict[str, Any] | None:
+    from .live_recovery_state import RecoveryReadStatus
+    from .live_recovery_store import RecoveryStore
+
+    recovery = RecoveryStore(folder).read()
+    record = recovery.record
+    if recovery.status is not RecoveryReadStatus.VALID or record is None:
+        return None
+    same_session = (
+        record.owner == owner_record.owner
+        and record.expected_generation == owner_record.generation
+        and record.folder == str(folder.resolve())
+        and record.avd == owner_record.avd
+    )
+    if not same_session:
+        return None
+    return {
+        "restoration": record.progress.model_dump(mode="json"),
+        "restoration_complete": all(
+            value != "pending" for value in record.progress.model_dump(mode="json").values()
+        ),
+        "cleanup_confirmed": record.completion_receipt,
+    }

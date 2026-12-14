@@ -86,6 +86,15 @@ class OwnedSession:
             raise
         return True
 
+    def matches(self, *, owner: str, generation: str, avd: str, folder: Path) -> bool:
+        """Compare every persisted ownership field with the requested session."""
+        return (
+            self.owner == owner
+            and self.generation == generation
+            and self.avd == avd
+            and self.folder.resolve() == folder.resolve()
+        )
+
     @classmethod
     def read_owner_record(cls, folder: Path) -> OwnedSession | None:
         """Read a complete valid record; malformed or partial records are absent."""

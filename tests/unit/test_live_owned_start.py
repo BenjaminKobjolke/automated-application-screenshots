@@ -109,6 +109,23 @@ def test_owned_start_refuses_an_existing_session_folder_unchanged(tmp_path):
     assert store.list() == []
 
 
+def test_owned_start_refuses_a_recovery_sidecar_without_mutating_it(tmp_path):
+    folder = tmp_path / "session"
+    folder.mkdir()
+    sidecar = folder / "live-recovery.json"
+    sidecar.write_text("pending recovery", encoding="utf-8")
+    before = sidecar.read_bytes()
+    store = ReservationStore(tmp_path / "reservations")
+    output = io.StringIO()
+
+    result = live_owned_start.start_owned(folder, _settings(tmp_path), "caller-a", output, store=store)
+
+    assert result == 4
+    assert json.loads(output.getvalue())["reason"] == "folder_in_use"
+    assert sidecar.read_bytes() == before
+    assert store.list() == []
+
+
 def test_owned_start_failure_runs_generation_cleanup(monkeypatch, tmp_path):
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")

@@ -21,7 +21,9 @@ def available_port() -> int:
         return int(listener.getsockname()[1])
 
 
-def write_config(tmp_path: Path, *, flutter: list[str] | None = None) -> Path:
+def write_config(
+    tmp_path: Path, *, flutter: list[str] | None = None, avd: str = "Fake_AVD"
+) -> Path:
     config = tmp_path / "config.json"
     config.write_text(
         json.dumps(
@@ -29,7 +31,7 @@ def write_config(tmp_path: Path, *, flutter: list[str] | None = None) -> Path:
                 "output_dir": "output",
                 "live": {
                     "target": "android_emulator",
-                    "avd": "Fake_AVD",
+                    "avd": avd,
                     "devices": {"tablet": "Fake_Tablet"},
                     "port": available_port(),
                     "flutter": flutter or [sys.executable, str(FAKE_DAEMON)],

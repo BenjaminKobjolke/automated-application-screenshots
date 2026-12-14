@@ -20,9 +20,7 @@ def file_lock(path: Path, timeout: float = 5.0, poll_interval: float = 0.05) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+b")
     try:
-        handle.seek(0)
-        if handle.read(1) == b"":
-            handle.seek(0)
+        if os.fstat(handle.fileno()).st_size == 0:
             handle.write(b"\0")
             handle.flush()
         deadline = time.monotonic() + timeout

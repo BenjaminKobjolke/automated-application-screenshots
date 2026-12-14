@@ -96,6 +96,28 @@ def test_send_line_without_session_raises_session_gone(tmp_path: Path) -> None:
         send_line(tmp_path, '{"command":"stop"}')
 
 
+def test_send_line_refuses_session_changed_after_owned_identity_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from screenshot_tool import live_control
+
+    expected = SessionFile(1234, "expected-token", 42, 5.0)
+    replacement = SessionFile(5678, "replacement-token", 99, 5.0)
+    monkeypatch.setattr(SessionFile, "read", lambda _folder: replacement)
+    monkeypatch.setattr(
+        live_control.socket,
+        "create_connection",
+        lambda *_args, **_kwargs: pytest.fail("stale session connection attempted"),
+    )
+
+    with pytest.raises(SessionGone):
+        send_line(
+            tmp_path,
+            '{"command":"stop"}',
+            expected_session=expected,
+        )
+
+
 def test_send_line_to_closed_port_raises_session_gone(tmp_path: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))

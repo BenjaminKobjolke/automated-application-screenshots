@@ -16,10 +16,16 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .live_cli import LiveCLI
+    from .process_tree import ProcessIdentity
 
 _SESSION_FILE = "live-session.json"
 _CONNECTION_TIMEOUT = 10.0
 _CONNECT_TIMEOUT = 5.0
+
+
+def session_bound_to(session: SessionFile | None, server: ProcessIdentity | None) -> bool:
+    """Whether a session file was written by exactly the recorded server process."""
+    return session is not None and server is not None and session.pid == server.pid
 
 
 class SessionGone(Exception):
@@ -165,11 +171,21 @@ class ControlServer:
             self._server.close()
 
 
-def send_line(folder: str | Path, line: str, timeout: float | None = None) -> dict[str, object]:
+def send_line(
+    folder: str | Path,
+    line: str,
+    timeout: float | None = None,
+    *,
+    expected_session: SessionFile | None = None,
+) -> dict[str, object]:
     """Send one command to a session and return its JSON response."""
     session = SessionFile.read(folder)
     if session is None:
         raise SessionGone(f"no live session in {folder}")
+    if expected_session is not None and session != expected_session:
+        raise SessionGone(f"live session in {folder} changed before dispatch")
+    if expected_session is not None:
+        session = expected_session
     try:
         with socket.create_connection(
             ("127.0.0.1", session.port), timeout=_CONNECT_TIMEOUT

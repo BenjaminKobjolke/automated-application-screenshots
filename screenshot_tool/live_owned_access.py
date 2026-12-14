@@ -15,6 +15,8 @@ from screenshot_tool.live_ownership import (
 )
 from screenshot_tool.live_reservations import ReservationStore
 
+_RECOVERY_FILE_NAME = "live-recovery.json"
+
 
 def owned_access(
     folder: str | Path,
@@ -25,6 +27,8 @@ def owned_access(
     except ValueError:
         return None, None, REASON_INVALID_OWNER
     directory = Path(folder).expanduser().resolve()
+    if (directory / _RECOVERY_FILE_NAME).exists():
+        return owner, None, REASON_NOT_OWNER
     record_path = directory / "live-owner.json"
     record = OwnedSession.read_owner_record(directory)
     if record is None:
