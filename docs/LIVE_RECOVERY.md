@@ -1,6 +1,6 @@
 # Recovering an owned Android live session
 
-`--live-recover-owned` is a bounded recovery operation for a shared Android live session whose reservation is in `error`. It lets the same authorized caller restore the app and device state recorded in its durable journal, even when the emulator must be cold-booted. The reservation remains held until every requested restoration and owned-resource shutdown has been confirmed.
+`--live-recover-owned` and the compatible `--live-stop-owned` entry point can recover a shared Android live session whose reservation is in `error`. They let the same authorized caller restore the app and device state recorded in its durable journal, even when the emulator must be cold-booted. The reservation remains held until every requested restoration and owned-resource shutdown has been confirmed.
 
 This operation is for a trusted adapter that already owns the session. It does not discover or grant ownership, infer authority from a status response, or take over another caller's session.
 
@@ -17,6 +17,7 @@ The response advertises:
 ```json
 {
   "capabilities": {
+    "stop_owned_error_recovery": true,
     "recover_owned": true,
     "adapter_restoration": true
   },
@@ -24,7 +25,7 @@ The response advertises:
 }
 ```
 
-The actual response also contains the existing status fields. A caller must fail closed if either capability is absent or false, or if `recovery_schema_version` is unsupported. Status is read-only evidence: it does not authorize recovery or takeover. Recovery progress is returned only when the status caller matches the recorded owner.
+The actual response also contains the existing status fields. A caller choosing stop-command compatibility must require `stop_owned_error_recovery: true`; a caller using the dedicated command must require `recover_owned: true`. Both require `adapter_restoration: true` and a supported `recovery_schema_version`. Status is read-only evidence: it does not authorize recovery or takeover. Recovery progress is returned only when the status caller matches the recorded owner.
 
 Status never returns the session control token, process ids, ports, credentials, or raw logs. Reservation generation and serial details are included only for the matching owner.
 
@@ -46,6 +47,22 @@ uv run screenshot-tool --live-recover-owned path/to/session --expected-generatio
 The owner is the original non-secret caller id authorized to operate the session. Use the same value as for owned startup; it must contain 1–128 ASCII letters, digits, `.`, `_` or `-`. The expected generation is the upstream generation returned by this tool when the adapter started the session. It is required and is never read from status or inferred from the folder. The adapter's own app generation is a separate value and must not be passed in its place.
 
 The caller supplies the original reservation folder and the exact expected upstream generation. The request names the same AVD as that reservation. Missing, unreadable, mismatched, or replaced ownership evidence is not permission to clean up another generation. Ordinary sessions remain outside this recovery operation.
+
+For callers that need to keep the existing stop entry point, provide the complete request on its first recovery call:
+
+```text
+TICKETS_SHARED_DRIVER_OWNER=<original-owner> TICKETS_SHARED_DRIVER_GENERATION=<upstream-generation> uv run screenshot-tool --live-stop-owned path/to/session --expected-generation <upstream-generation> --restore-request path/to/request.json
+```
+
+`--expected-generation` is optional for `--live-stop-owned` when `TICKETS_SHARED_DRIVER_GENERATION` is set. If both are supplied, they must be valid and identical; empty, malformed or conflicting values fail before effects. The generation is still required to recover an `error` reservation. It is also applied to ordinary cleanup when supplied. Calls without a generation retain their legacy non-recovery behavior, including partial-start cleanup.
+
+After the first successful claim persists the request, retry with the same owner and generation and no `--restore-request`:
+
+```text
+TICKETS_SHARED_DRIVER_OWNER=<original-owner> TICKETS_SHARED_DRIVER_GENERATION=<upstream-generation> uv run screenshot-tool --live-stop-owned path/to/session
+```
+
+The stop command loads and validates the exact saved request and progress. If both a saved request and a new request are present, they must match. A matching `error` reservation without either request source returns `restoration_request_required` and leaves its evidence unchanged. A matching completed receipt is reported as a successful `noop`; the stop command keeps its legacy four-field JSON response and exit codes, while `--live-recover-owned` keeps its richer recovery response.
 
 ## Request schema
 
@@ -90,7 +107,7 @@ Recovery applies only the obligations in the immutable request:
 
 The attempt budget is 300 seconds, including a 30-second shutdown reserve. Cold boot is limited to 180 seconds, each ADB call to 30 seconds or the remaining usable budget, and recovery-lock acquisition to 5 seconds. Waits are bounded; recovery does not use a timeout-based release or host-wide ADB restart.
 
-If recovery stops partway through, it keeps the reservation, request and unconfirmed obligations for a retry. Confirmed work is recorded and checked again on retry. A matching completion receipt plus confirmed reservation absence makes a repeated call a successful `noop` with reason `already_recovered`. A missing serial by itself never proves that restoration succeeded.
+If recovery stops partway through, it keeps the reservation, request and unconfirmed obligations for a retry. The reservation returns to `error` with `ready=false`, its recovery digest and recorded identities intact; interrupted `stopping` claims can also be resumed. Confirmed work is recorded and checked again on retry. A matching completion receipt plus confirmed reservation absence makes a repeated call a successful `noop` with reason `already_recovered`. A matching error record without a saved request returns `restoration_request_required` and remains unchanged until the caller supplies the complete journal request. A missing serial by itself never proves that restoration succeeded.
 
 ## Reply and exit codes
 
