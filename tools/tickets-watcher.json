@@ -56,19 +56,7 @@
   "project_id": 12315,
   "analysis_command_failing_tests": {
     "tools\\run_integration_tests.bat": [
-      "tests/integration/test_live_owned_recovery.py::test_all_null_request_releases_without_cold_boot_or_device_commands",
-      "tests/integration/test_live_owned_recovery.py::test_partial_restoration_retries_the_same_request_and_repeated_call_is_safe",
-      "tests/integration/test_live_owned_recovery.py::test_stopped_error_avd_restores_disk_state_then_releases_last",
-      "tests/integration/test_live_owned_recovery.py::test_stopped_serial_does_not_skip_pending_uninstall",
-      "tests/integration/test_live_owned_recovery_concurrency.py::test_interruption_after_launch_and_progress_reuses_the_recorded_emulator",
-      "tests/integration/test_live_owned_recovery_concurrency.py::test_interruption_after_receipt_reconciles_the_held_reservation",
-      "tests/integration/test_live_owned_recovery_concurrency.py::test_legacy_cleanup_and_start_refuse_while_recovery_is_paused",
-      "tests/integration/test_live_owned_recovery_concurrency.py::test_reservation_release_failure_keeps_receipt_for_a_safe_retry",
-      "tests/integration/test_live_owned_recovery_concurrency.py::test_two_recovery_callers_race_without_duplicate_emulator_launches",
-      "tests/integration/test_live_owned_stop_recovery.py::test_stop_owned_accepts_explicit_all_null_request_without_booting",
-      "tests/integration/test_live_owned_stop_recovery.py::test_stop_owned_bare_retry_reuses_saved_request_after_uncertain_restoration",
-      "tests/integration/test_live_owned_stop_recovery.py::test_stop_owned_restores_error_reservation_and_repeated_call_returns_noop",
-      "tests/integration/test_live_owned_stop_recovery.py::test_stop_owned_retries_an_interrupted_stopping_claim"
+      "tests/integration/test_live_owned_recovery_concurrency.py::test_two_recovery_callers_race_without_duplicate_emulator_launches"
     ]
   }
 }
