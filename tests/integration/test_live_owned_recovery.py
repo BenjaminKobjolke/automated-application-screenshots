@@ -57,7 +57,7 @@ def test_stopped_error_avd_restores_disk_state_then_releases_last(
         "global": {"airplane_mode_on": "0"},
     }
     calls = (state / "calls.log").read_text(encoding="utf-8")
-    assert "start Pixel_9_Demos emulator-" in calls
+    assert f"start {AVD} emulator-" in calls
     assert "-no-snapshot-load" in calls
     assert "-port" in calls
     assert "shell cmd package list packages --user 0 com.example.validation" in calls
@@ -153,7 +153,7 @@ def test_stopped_serial_does_not_skip_pending_uninstall(tmp_path, monkeypatch, r
     assert reservations.held_avd(AVD) is None
     assert json.loads((disk / "packages.json").read_text(encoding="utf-8")) == []
     calls = (state / "calls.log").read_text(encoding="utf-8")
-    assert "start Pixel_9_Demos emulator-" in calls
+    assert f"start {AVD} emulator-" in calls
     assert "shell pm uninstall com.example.validation" in calls
 
 

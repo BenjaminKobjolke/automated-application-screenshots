@@ -10,7 +10,9 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
+import pytest
 from android_fake_helpers import release_barrier, wait_for_barrier
 from live_detached_helpers import ROOT
 
@@ -19,10 +21,12 @@ from screenshot_tool.live_reservations import ReservationState, ReservationStore
 
 OWNER = "recovery-test-owner"
 GENERATION = "recovery-generation-a"
-AVD = "Pixel_9_Demos"
+AVD = f"Tickets_Recovery_{uuid4().hex}"
 
 
-def owned_error_session(tmp_path: Path, monkeypatch) -> tuple[Path, ReservationStore]:
+def owned_error_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, ReservationStore]:
     folder = tmp_path / "owned-session"
     reservations = ReservationStore(tmp_path / "reservations")
     monkeypatch.setenv(OWNER_ENV, OWNER)
@@ -48,7 +52,7 @@ def recovery_args(folder: Path, request: Path, generation: str = GENERATION) -> 
     ]
 
 
-def start_recovery(folder: Path, request: Path) -> subprocess.Popen:
+def start_recovery(folder: Path, request: Path) -> subprocess.Popen[str]:
     """Start a recovery subprocess that inherits the test's current environment."""
     return subprocess.Popen(
         recovery_args(folder, request),
@@ -60,7 +64,9 @@ def start_recovery(folder: Path, request: Path) -> subprocess.Popen:
     )
 
 
-def recover(folder: Path, request: Path, generation: str = GENERATION):
+def recover(
+    folder: Path, request: Path, generation: str = GENERATION
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         recovery_args(folder, request, generation),
         cwd=ROOT,
@@ -91,7 +97,7 @@ def stop_owned(
     *,
     request: Path | None = None,
     generation: str | None = None,
-):
+) -> subprocess.CompletedProcess[str]:
     """Run one stop-owned CLI call in the current test's isolated environment."""
     return subprocess.run(
         stop_owned_args(folder, request=request, generation=generation),
@@ -134,7 +140,9 @@ def wait_for_path(path: Path, timeout: float = 10.0) -> None:
     assert path.exists(), f"expected synchronization file was not created: {path.name}"
 
 
-def hold_reservation_lock(tmp_path: Path, lock_path: Path) -> tuple[subprocess.Popen, Path, Path]:
+def hold_reservation_lock(
+    tmp_path: Path, lock_path: Path
+) -> tuple[subprocess.Popen[str], Path, Path]:
     ready = tmp_path / "reservation-lock.ready"
     release = tmp_path / "reservation-lock.release"
     code = (
@@ -160,7 +168,7 @@ def hold_reservation_lock(tmp_path: Path, lock_path: Path) -> tuple[subprocess.P
 @contextmanager
 def recovery_blocked_at_release(
     tmp_path: Path, folder: Path, request: Path, state: Path, reservations: ReservationStore
-) -> Iterator[subprocess.Popen]:
+) -> Iterator[subprocess.Popen[str]]:
     """Start recovery, pass its paused barrier, and hold the reservation lock so release waits."""
     recovery = start_recovery(folder, request)
     holder = None
