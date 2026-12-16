@@ -128,6 +128,7 @@ def _adb(args: list[str]) -> int:
         path = _running() / serial
         if path.exists():
             print(_active_avd(serial) or "")
+            print("OK")
     elif command == ["wait-for-device"]:
         return 0
     elif command == ["shell", "getprop", "sys.boot_completed"]:

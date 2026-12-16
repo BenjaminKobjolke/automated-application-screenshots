@@ -11,6 +11,7 @@ from enum import Enum
 import psutil
 
 from screenshot_tool.android_sdk import find_sdk_program
+from screenshot_tool.live_recovery_adb import parse_avd_name_reply
 from screenshot_tool.live_reservations import AvdReservation
 from screenshot_tool.process_tree import (
     ProcessHandle,
@@ -172,8 +173,7 @@ def _read_avd_name(adb: str, serial: str) -> str | None:
     result = _run_adb([adb, "-s", serial, "emu", "avd", "name"])
     if result.returncode != 0:
         return None
-    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    return lines[0] if len(lines) == 1 else None
+    return parse_avd_name_reply(result.stdout)
 
 
 def _process_names_serial(process: ProcessHandle, avd: str, serial: str) -> bool:

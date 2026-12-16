@@ -56,6 +56,16 @@ def _is_inventory_row(columns: list[str]) -> bool:
     return len(columns) == 2 and columns[1] in _INVENTORY_STATES
 
 
+def parse_avd_name_reply(stdout: str) -> str | None:
+    """Return one AVD name, ignoring adb's optional trailing console acknowledgement."""
+    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    if lines and lines[-1] == "OK":
+        lines.pop()
+    if len(lines) != 1 or lines[0] == "OK" or lines[0].startswith("KO:"):
+        return None
+    return lines[0]
+
+
 def read_avd_name(runner: AdbRunner, adb: str, serial: str, *, timeout: float) -> str:
     """Read exactly one AVD name for an online serial."""
     result = emulator_runtime.run_adb(
@@ -66,7 +76,7 @@ def read_avd_name(runner: AdbRunner, adb: str, serial: str, *, timeout: float) -
         text=True,
         timeout=timeout,
     )
-    names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
-    if result.returncode != 0 or len(names) != 1:
+    name = parse_avd_name_reply(result.stdout)
+    if result.returncode != 0 or name is None:
         raise LiveError("recovery AVD identity is unconfirmed")
-    return names[0]
+    return name

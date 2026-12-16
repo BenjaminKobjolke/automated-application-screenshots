@@ -228,7 +228,7 @@ def test_online_inventory_reads_avd_name_and_classifies_foreign_serial(monkeypat
         output = (
             "List of devices attached\nemulator-5554 device\n"
             if args[-1] == "devices"
-            else "Other_AVD\n"
+            else "Other_AVD\r\r\nOK\r\r\n"
         )
         return subprocess.CompletedProcess(args, 0, output, "")
 
@@ -242,6 +242,20 @@ def test_online_inventory_reads_avd_name_and_classifies_foreign_serial(monkeypat
         ["adb", "devices"],
         ["adb", "-s", "emulator-5554", "emu", "avd", "name"],
     ]
+
+
+def test_owned_stop_avd_reader_accepts_real_adb_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    from screenshot_tool import live_owned_stop
+
+    monkeypatch.setattr(
+        live_owned_stop,
+        "_run_adb",
+        lambda args: subprocess.CompletedProcess(
+            args, 0, "Pixel_9_Demos\r\r\nOK\r\r\n", ""
+        ),
+    )
+
+    assert live_owned_stop._read_avd_name("adb", "emulator-5554") == "Pixel_9_Demos"
 
 
 def test_process_to_serial_association_requires_avd_and_console_port() -> None:

@@ -9,9 +9,48 @@ from android_fakes import completed
 
 from screenshot_tool import android_emulator_host
 from screenshot_tool.android_emulator_owned import ProcessIdentity
-from screenshot_tool.live_recovery_adb import read_device_inventory
+from screenshot_tool.live_recovery_adb import (
+    parse_avd_name_reply,
+    read_avd_name,
+    read_device_inventory,
+)
 from screenshot_tool.live_recovery_device_identity import avd_processes, process_serial
 from screenshot_tool.live_types import LiveError
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"),
+    [
+        ("Pixel_9_Demos\r\r\nOK\r\r\n", "Pixel_9_Demos"),
+        ("Pixel_9_Demos\n", "Pixel_9_Demos"),
+        ("", None),
+        ("OK\n", None),
+        ("OK\nOK\n", None),
+        ("A\nB\nOK\n", None),
+        ("KO: unknown command\n", None),
+    ],
+)
+def test_parse_avd_name_reply_ignores_only_a_trailing_ok_line(stdout, expected):
+    assert parse_avd_name_reply(stdout) == expected
+
+
+def test_read_avd_name_accepts_real_adb_reply():
+    runner = MagicMock(spec=subprocess)
+    runner.run.return_value = completed("Pixel_9_Demos\r\r\nOK\r\r\n")
+
+    assert read_avd_name(runner, "adb", "emulator-5554", timeout=3) == "Pixel_9_Demos"
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode"),
+    [("Pixel_9_Demos\n", 1), ("Pixel_9_Demos\nOther_AVD\n", 0)],
+)
+def test_read_avd_name_rejects_failed_or_ambiguous_reply(stdout, returncode):
+    runner = MagicMock(spec=subprocess)
+    runner.run.return_value = subprocess.CompletedProcess([], returncode, stdout, "")
+
+    with pytest.raises(LiveError, match="recovery AVD identity is unconfirmed"):
+        read_avd_name(runner, "adb", "emulator-5554", timeout=3)
 
 
 def test_owned_launch_can_disable_snapshot_loading_without_changing_default():
