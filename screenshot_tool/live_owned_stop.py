@@ -5,13 +5,17 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from dataclasses import dataclass
-from enum import Enum
 
 import psutil
 
 from screenshot_tool.android_sdk import find_sdk_program
-from screenshot_tool.live_recovery_adb import parse_avd_name_reply
+from screenshot_tool.live_owned_stop_device import (
+    DeviceObservation,
+    DeviceObservationKind,
+    observe_device,
+    read_avd_name,
+    read_device_states,
+)
 from screenshot_tool.live_reservations import AvdReservation
 from screenshot_tool.process_tree import (
     ProcessHandle,
@@ -24,24 +28,6 @@ from screenshot_tool.process_tree import (
 SHUTDOWN_TIMEOUT_SECONDS = 15.0
 _ADB_TIMEOUT_SECONDS = 10.0
 _POLL_SECONDS = 0.25
-
-
-class DeviceObservationKind(str, Enum):
-    """Evidence for the serial recorded by an owned reservation."""
-
-    MATCHING = "matching"
-    ABSENT = "absent"
-    OFFLINE = "offline"
-    FOREIGN = "foreign"
-    UNREADABLE = "unreadable"
-
-
-@dataclass(frozen=True)
-class DeviceObservation:
-    """Typed ADB evidence; AVD identity is present only for a matching device."""
-
-    kind: DeviceObservationKind
-    avd: str | None = None
 
 
 def stop_reservation_processes(reservation: AvdReservation) -> str | None:
@@ -132,48 +118,17 @@ def _run_adb(args: list[str]) -> subprocess.CompletedProcess[str]:
 
 def _observe_device(adb: str, serial: str, expected_avd: str) -> DeviceObservation:
     """Read and validate the complete ADB inventory before querying a serial."""
-    states = _read_device_states(adb)
-    if states is None:
-        return DeviceObservation(DeviceObservationKind.UNREADABLE)
-    state = states.get(serial)
-    if state is None:
-        return DeviceObservation(DeviceObservationKind.ABSENT)
-    if state != "device":
-        return DeviceObservation(DeviceObservationKind.OFFLINE)
-    avd = _read_avd_name(adb, serial)
-    if avd is None:
-        return DeviceObservation(DeviceObservationKind.UNREADABLE)
-    if avd != expected_avd:
-        return DeviceObservation(DeviceObservationKind.FOREIGN, avd)
-    return DeviceObservation(DeviceObservationKind.MATCHING, avd)
+    return observe_device(adb, serial, expected_avd, _run_adb)
 
 
 def _read_device_states(adb: str) -> dict[str, str] | None:
     """Return every serial's ADB state, or None when the inventory is not fully readable."""
-    result = _run_adb([adb, "devices"])
-    if result.returncode != 0:
-        return None
-    lines = result.stdout.splitlines()
-    if not lines or lines[0].strip() != "List of devices attached":
-        return None
-    states: dict[str, str] = {}
-    for line in lines[1:]:
-        if not line.strip():
-            continue
-        columns = line.split()
-        if len(columns) != 2 or columns[1] not in {"device", "offline", "unauthorized"}:
-            return None
-        if columns[0] in states:
-            return None
-        states[columns[0]] = columns[1]
-    return states
+    return read_device_states(adb, _run_adb)
 
 
 def _read_avd_name(adb: str, serial: str) -> str | None:
     result = _run_adb([adb, "-s", serial, "emu", "avd", "name"])
-    if result.returncode != 0:
-        return None
-    return parse_avd_name_reply(result.stdout)
+    return read_avd_name(result)
 
 
 def _process_names_serial(process: ProcessHandle, avd: str, serial: str) -> bool:
