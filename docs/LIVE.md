@@ -36,6 +36,24 @@ command failure returns an `ok:false` response that names the component or comma
 The live tool writes each command and its success, error, or timeout duration to stderr; when an
 Android command fails, it also logs the available emulator device state.
 
+## Starting, stopping and resetting an emulator by hand
+
+Use these scripts instead of raw `emulator` commands, in every project:
+
+```bat
+tools\start_emulator.bat <avd> [port]
+tools\stop_emulator.bat <avd>
+tools\reset_emulator.bat <avd> [port]
+```
+
+- `start` always cold-boots, saves no snapshot and disables the crash-report dialog, which otherwise blocks the next start after a crash. It returns right away; wait for `adb -s emulator-<port> shell getprop sys.boot_completed` to print `1`. Without a name it starts the first AVD.
+- `stop` closes only the named AVD. If it does not close within 60 seconds, or hangs before Android starts, its processes are ended.
+- `reset` stops the named AVD, **erases its data** and starts it again. The name is required.
+
+Watcher agents find this folder through `SCREENSHOT_TOOL_DIR`.
+
+If a new AVD never finishes starting, check `target=` in `%USERPROFILE%\.android\avd\<avd>.ini`. `avdmanager` writes `target=android-0` for images such as Android 37.1. The emulator then treats the AVD as a very old Android version, and `surfaceflinger` aborts in a loop with `Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`. Set the image's API level, for example `target=android-37.1`, and start the AVD again. No reset is needed.
+
 ## Larger Android phone capture AVD
 
 The capture host now has a separate `Pixel_9_Capture_16G` AVD for Media File Explorer phone captures. It uses `system-images;android-36;google_apis_playstore;x86_64`, keeps the Pixel 9 display at 1080 x 2424 and density 420, and sets `disk.dataPartition.size=16G` before its first boot. On the host used for this setup, its AVD directory is `C:\Users\XIDA\.android\avd\Pixel_9_Capture_16G.avd`.

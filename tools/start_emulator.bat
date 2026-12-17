@@ -1,7 +1,9 @@
 @echo off
 setlocal
 :: Start an Android emulator with the same flags the live tool uses.
-:: Usage: tools\start_emulator.bat [avd_name]   (default: first AVD from emulator -list-avds)
+:: Usage: tools\start_emulator.bat [avd_name] [port]
+:: Defaults: first AVD from emulator -list-avds, first free port. Agents must always name the AVD.
+:: Always a cold boot: a snapshot saved during a hung start would resume the hang.
 :: Extra emulator flags can be passed in EMULATOR_EXTRA_ARGS (reset_emulator.bat uses -wipe-data).
 
 set "EMULATOR="
@@ -20,15 +22,20 @@ if not defined AVD (
     exit /b 1
 )
 
-echo Starting emulator %AVD% ...
-if "%TICKETS_WATCHER_COMMAND_RUN%"=="1" (
-    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $arguments = '-avd ' + [char]34 + $env:AVD + [char]34 + ' -no-snapshot-save -crash-report-mode disabled ' + $env:EMULATOR_EXTRA_ARGS; Start-Process -FilePath $env:EMULATOR -ArgumentList $arguments; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }"
-    if errorlevel 1 (
-        echo ERROR: failed to launch the Android emulator.
-        exit /b 1
-    )
-    exit /b 0
+rem findstr /x: a partial name must not pass.
+"%EMULATOR%" -list-avds 2>nul | findstr /x /l /c:"%AVD%" >nul
+if errorlevel 1 (
+    echo ERROR: no AVD named %AVD%. Run "emulator -list-avds" to see the names.
+    exit /b 1
 )
-:: Detached on purpose: the emulator keeps running after this bat ends.
-start "Android Emulator %AVD%" "%EMULATOR%" -avd "%AVD%" -no-snapshot-save -crash-report-mode disabled %EMULATOR_EXTRA_ARGS%
-exit /b %ERRORLEVEL%
+if not "%~2"=="" set "EMULATOR_EXTRA_ARGS=-port %~2 %EMULATOR_EXTRA_ARGS%"
+
+echo Starting emulator %AVD% ...
+:: Start-Process, not "start": "start" hands the caller's output to the emulator, so an agent or
+:: watcher shell would wait until the emulator closes.
+powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { $arguments = '-avd ' + [char]34 + $env:AVD + [char]34 + ' -no-snapshot-load -no-snapshot-save -crash-report-mode disabled ' + $env:EMULATOR_EXTRA_ARGS; Start-Process -FilePath $env:EMULATOR -ArgumentList $arguments; exit 0 } catch { [Console]::Error.WriteLine($_); exit 1 }"
+if errorlevel 1 (
+    echo ERROR: failed to launch the Android emulator.
+    exit /b 1
+)
+exit /b 0
