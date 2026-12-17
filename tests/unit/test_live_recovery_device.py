@@ -226,6 +226,7 @@ def test_recovery_launch_binds_expected_port_and_checks_its_avd(
         original_serial=None,
         persist_resources=persist,
         fence_server=lambda: None,
+        process_scan=lambda _avd: (),
     ).open()
 
     command = runner.Popen.call_args.args[0]
