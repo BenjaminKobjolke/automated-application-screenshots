@@ -1,0 +1,155 @@
+"""Tiny adb and emulator stand-in for Android live-session integration tests."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+
+def _state() -> Path:
+    return Path(os.environ["FAKE_ANDROID_STATE"])
+
+
+def _running() -> Path:
+    path = _state() / "running"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _disk(avd: str) -> Path:
+    path = _state() / "disk" / avd
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _read_json(path: Path, default: object) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _active_avd(serial: str) -> str | None:
+    try:
+        value = (_running() / serial).read_text(encoding="utf-8")
+        data = json.loads(value)
+    except (OSError, ValueError):
+        return value.strip() if "value" in locals() else None
+    return data.get("avd") if isinstance(data, dict) else None
+
+
+def _active_state(serial: str, avd: str) -> Path:
+    runtime = _state() / "runtime" / serial
+    return runtime if runtime.is_dir() else _disk(avd)
+
+
+def _device_state(serial: str) -> str:
+    marker = _state() / "devices" / f"{serial}.state"
+    try:
+        value = marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        value = "device"
+    return value if value in {"device", "offline", "unauthorized"} else "offline"
+
+
+def _should_fail(command: str) -> bool:
+    configured = os.environ.get("FAKE_ANDROID_FAIL_COMMAND", "")
+    if not configured or configured not in command:
+        return False
+    once = _state() / "fail-once" / configured
+    if once.exists():
+        once.unlink()
+        return True
+    return os.environ.get("FAKE_ANDROID_FAIL_ALWAYS") == "1"
+
+
+def _barrier(command: str) -> None:
+    configured = os.environ.get("FAKE_ANDROID_BARRIER_COMMAND", "")
+    if not configured or configured not in command:
+        return
+    barrier = _state() / "barrier"
+    barrier.mkdir(parents=True, exist_ok=True)
+    (barrier / f"{os.getpid()}.reached").touch()
+    deadline = time.monotonic() + 60
+    while not (barrier / "release").exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
+def _log(message: str) -> None:
+    lock_path = _state() / "calls.lock"
+    with lock_path.open("r+b") as lock:
+        if os.name == "nt":
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            with (_state() / "calls.log").open("a", encoding="utf-8") as stream:
+                stream.write(message + "\n")
+                stream.flush()
+        finally:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+
+
+def _emulator(args: list[str]) -> int:
+    try:
+        avd = args[args.index("-avd") + 1]
+    except (ValueError, IndexError):
+        return 2
+    try:
+        serial_number = int(args[args.index("-port") + 1])
+    except (ValueError, IndexError):
+        serial_number = next(
+            number for number in range(5554, 10000, 2)
+            if not (_running() / f"emulator-{number}").exists()
+        )
+    serial = f"emulator-{serial_number}"
+    running = _running() / serial
+    _log(f"start {avd} {serial} {' '.join(args)}")
+    source = _state() / "snapshots" / avd if "-no-snapshot-load" not in args else _disk(avd)
+    runtime = _state() / "runtime" / serial
+    runtime.mkdir(parents=True, exist_ok=True)
+    if source.exists():
+        for item in source.iterdir():
+            if item.is_file():
+                (runtime / item.name).write_bytes(item.read_bytes())
+    running.write_text(json.dumps({"avd": avd, "pid": os.getpid()}), encoding="utf-8")
+    while running.exists():
+        time.sleep(0.1)
+    disk = _disk(avd)
+    for item in runtime.iterdir():
+        if item.is_file():
+            (disk / item.name).write_bytes(item.read_bytes())
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        return 2
+    mode, args = sys.argv[1], sys.argv[2:]
+    if mode == "adb":
+        from fake_android_sdk_adb import adb
+
+        return adb(args)
+    if mode == "emulator":
+        return _emulator(args)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
