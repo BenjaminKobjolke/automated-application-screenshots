@@ -31,6 +31,9 @@ from screenshot_tool.live_recovery_state import (
 )
 from screenshot_tool.live_recovery_store import RecoveryStore
 from screenshot_tool.live_recovery_types import (
+    RECOVERY_ATTEMPT_SECONDS,
+    RECOVERY_LOCK_SECONDS,
+    RECOVERY_SHUTDOWN_RESERVE_SECONDS,
     RecoveryAction,
     RecoveryReason,
     RecoveryRequest,
@@ -54,7 +57,12 @@ def recover_owned(
 ) -> RecoveryResult:
     """Serialize recovery with legacy cleanup for the whole resource lifecycle."""
     reservations = store or ReservationStore()
-    with reservations.owned_cleanup_lock():
+    wait_timeout = (
+        RECOVERY_ATTEMPT_SECONDS
+        + RECOVERY_SHUTDOWN_RESERVE_SECONDS
+        + RECOVERY_LOCK_SECONDS
+    )
+    with reservations.owned_cleanup_lock(timeout=wait_timeout):
         return _recover_owned_locked(
             folder,
             expected_generation,

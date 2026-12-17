@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 from android_fake_helpers import (
     install_fake_android,
@@ -26,11 +27,30 @@ from live_recovery_helpers import (
     start_recovery,
 )
 
+from screenshot_tool.live_recovery_types import RECOVERY_LOCK_SECONDS
+
 
 @pytest.fixture
 def request_fixture(request):
     """Pass pytest cleanup registration into the fake SDK installer."""
     return request
+
+
+def wait_for_lock_waiter(process: subprocess.Popen[str], lock: Path, timeout: float = 30.0) -> None:
+    """Wait until the process (or the interpreter a venv launcher spawned) has opened the lock."""
+    # file_lock opens the lock file immediately before it starts polling for the lock.
+    root = psutil.Process(process.pid)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        assert process.poll() is None, process.communicate()
+        try:
+            candidates = [root, *root.children(recursive=True)]
+            if any(Path(item.path) == lock for proc in candidates for item in proc.open_files()):
+                return
+        except (psutil.AccessDenied, psutil.NoSuchProcess):
+            pass
+        time.sleep(0.02)
+    raise AssertionError(f"process {process.pid} never opened {lock}")
 
 
 def test_two_recovery_callers_race_without_duplicate_emulator_launches(
@@ -47,7 +67,9 @@ def test_two_recovery_callers_race_without_duplicate_emulator_launches(
         wait_for_barrier(state, 1)
         second = start_recovery(folder, request_path)
         processes.append(second)
-        time.sleep(0.2)
+        wait_for_lock_waiter(second, reservations.directory / "owned-cleanup.lock")
+        # Hold past the plain lock timeout: recovery must keep waiting for the whole attempt.
+        time.sleep(RECOVERY_LOCK_SECONDS + 0.2)
         assert len(list((state / "barrier").glob("*.reached"))) == 1
     finally:
         release_barrier(state)

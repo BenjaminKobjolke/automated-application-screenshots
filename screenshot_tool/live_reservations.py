@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from screenshot_tool.app_logger import AppLogger
 from screenshot_tool.file_lock import file_lock
 from screenshot_tool.live_ownership import RESERVATION_DIR_ENV
+from screenshot_tool.live_recovery_types import RECOVERY_LOCK_SECONDS
 from screenshot_tool.process_tree import ProcessIdentity
 
 if TYPE_CHECKING:
@@ -71,11 +72,11 @@ class ReservationStore:
         """Return the deterministic path used for an AVD reservation."""
         return self.directory / f"avd-{self._key(avd)}.json"
 
-    def owned_cleanup_lock(self) -> AbstractContextManager[None]:
+    def owned_cleanup_lock(
+        self, *, timeout: float = RECOVERY_LOCK_SECONDS
+    ) -> AbstractContextManager[None]:
         """Return the shared bounded lock used by legacy cleanup and recovery."""
-        from screenshot_tool.live_recovery_types import RECOVERY_LOCK_SECONDS
-
-        return file_lock(self.directory / "owned-cleanup.lock", timeout=RECOVERY_LOCK_SECONDS)
+        return file_lock(self.directory / "owned-cleanup.lock", timeout=timeout)
 
     def acquire(self, avd: str, owner: str, generation: str, folder: Path) -> AvdReservation | None:
         """Atomically create a starting reservation, or return None when occupied."""
