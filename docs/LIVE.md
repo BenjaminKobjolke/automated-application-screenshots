@@ -505,3 +505,11 @@ Flutter built `app-debug.apk`, but streamed install failed after 110.34 seconds 
 The no-wipe attempt booted Pixel_9 as `emulator-5558`. `/data` had 588,484 KiB free out of 6,082,144 KiB before one successful selected-device `pm trim-caches 999G`; afterwards it had 589,844 KiB free (+1,360 KiB). The successful third-party package inventory showed only `de.xida.kiosklocker`, confirming Media File Explorer was absent.
 
 Flutter built `app-debug.apk`, but streamed installation failed after 119.64 seconds with `Requested internal only, but not enough space`, before `app.started`; the latest `/data` reading was 588,460 KiB available. No live session or named screenshot was produced, so screen listing, sleep and recovery capture were not attempted. Live-stop returned `stopped:false`; stay-on remained `15`, reverse mappings were empty, and the run-owned Pixel_9 was shut down by serial. No reset, uninstall, app-data clear or manual file deletion occurred. Evidence is under `tickets/20262/work/run-20261217-0438-codex/`; no PNG was produced.
+
+## #20433 16 GiB phone capture preflight (2026-12-18)
+
+The configured phone still selects `Pixel_9_Capture_16G`, and the AVD pointer resolves to the expected host directory. Preflight found `PlayStore.enabled=no` in its `config.ini`, despite the approved plan requiring the Android 36 Google Play AVD. The image path is `google_apis_playstore`, and the 16 GiB partition and Pixel 9 display settings remain present. No emulator was launched and the pre-existing `emulator-5554` was left untouched. No capture was attempted. See `tickets/20433/work/run-20261218-0729-codex/capture-summary.md`.
+
+## #20433 16 GiB phone capture attempt (2026-12-18)
+
+The approved phone selection and dedicated Android 36 Google Play AVD passed preflight, and Media File Explorer connected on `emulator-5556`; `/data` had 11,372,348 KiB available. The named normal browser shot showed a retained demo folder rather than Storage roots. After verified sleep, the named recovery request returned success but its image was black. Live-stop returned `stopped:true`, stay-on remained `15`, reverse mappings were empty, and only the attempt-owned emulator was shut down. No successful image was attached. Detailed evidence is in `tickets/20433/work/run-20261218-1014-codex/`.
