@@ -8,6 +8,7 @@ import keyboard
 from . import config
 from .app_logger import AppLogger
 from .automation import DropdownAutomation
+from .config_listing import log_languages
 from .capture import WindowCapture
 from .dropdown_reader import DropdownReader
 from .window_finder import WindowFinder
@@ -180,8 +181,4 @@ class ScreenshotCLI:
 
     def list_languages(self) -> None:
         """Log all supported language codes."""
-        names = config.settings.language_names or {}
-        AppLogger.info("Supported language codes:\n")
-        for code in config.settings.language_codes:
-            AppLogger.info(f"  {code:4} - {names.get(code, '')}")
-        AppLogger.info(f"\nTotal: {len(config.settings.language_codes)} languages")
+        log_languages()

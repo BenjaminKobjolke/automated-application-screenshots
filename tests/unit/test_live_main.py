@@ -46,7 +46,7 @@ def test_one_shot_modes_bypass_config_and_idle_checks(monkeypatch, tmp_path, mod
         raise AssertionError("one-shot commands must not load config or check idle state")
 
     monkeypatch.setattr("screenshot_tool.main.config.load_config", fail)
-    monkeypatch.setattr("screenshot_tool.main.idle_guard.warn_if_active", fail)
+    monkeypatch.setattr("screenshot_tool.main._idle_guard", fail)
     if mode == "send":
         result = run_main(monkeypatch, "--live-send", str(tmp_path), '{"command":"start"}')
         assert result == 3
@@ -67,7 +67,7 @@ def test_owned_one_shot_modes_bypass_config_and_idle_checks(monkeypatch, argumen
 
     monkeypatch.setattr(live_main, "dispatch_one_shot", dispatch)
     monkeypatch.setattr("screenshot_tool.main.config.load_config", lambda *_: pytest.fail("loaded config"))
-    monkeypatch.setattr("screenshot_tool.main.idle_guard.warn_if_active", lambda: pytest.fail("checked idle"))
+    monkeypatch.setattr("screenshot_tool.main._idle_guard", lambda: pytest.fail("checked idle"))
 
     assert run_main(monkeypatch, *arguments) == 0
     assert len(calls) == 1
@@ -107,7 +107,7 @@ def test_recovery_one_shot_bypasses_config_and_idle_checks(monkeypatch, tmp_path
 
     monkeypatch.setattr(live_main, "recover_owned_cli", dispatch, raising=False)
     monkeypatch.setattr("screenshot_tool.main.config.load_config", lambda *_: pytest.fail("loaded config"))
-    monkeypatch.setattr("screenshot_tool.main.idle_guard.warn_if_active", lambda: pytest.fail("checked idle"))
+    monkeypatch.setattr("screenshot_tool.main._idle_guard", lambda: pytest.fail("checked idle"))
 
     assert run_main(
         monkeypatch,

@@ -2,7 +2,6 @@
 
 from . import config
 from .app_logger import AppLogger
-from .cli import ScreenshotCLI
 
 
 def list_config() -> None:
@@ -37,7 +36,7 @@ def list_config() -> None:
             AppLogger.info(f"  {step.type:<12} {step.output:<32} from {source}{budget}")
     if settings.language_names:
         AppLogger.info("\nLanguages:")
-        ScreenshotCLI().list_languages()
+        log_languages()
     if not (
         settings.demos
         or settings.compose
@@ -45,3 +44,12 @@ def list_config() -> None:
         or (settings.web is not None and settings.web.pages)
     ):
         AppLogger.info("This config defines no demos, web pages, compose steps or languages.")
+
+
+def log_languages() -> None:
+    """Log all supported language codes of the loaded config."""
+    names = config.settings.language_names or {}
+    AppLogger.info("Supported language codes:\n")
+    for code in config.settings.language_codes:
+        AppLogger.info(f"  {code:4} - {names.get(code, '')}")
+    AppLogger.info(f"\nTotal: {len(config.settings.language_codes)} languages")

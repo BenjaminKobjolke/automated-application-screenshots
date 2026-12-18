@@ -10,6 +10,9 @@ from screenshot_tool import config
 from screenshot_tool import demo_cli as demo_cli_module
 from screenshot_tool.demo_cli import DemoCLI, _run_label
 
+# These tests drive the desktop-launch path with its Win32 parts faked.
+pytestmark = pytest.mark.usefixtures("pretend_windows_host")
+
 MULTI_LANG = {
     "process_name": "python.exe",
     "title_substring": "FastCalculator",

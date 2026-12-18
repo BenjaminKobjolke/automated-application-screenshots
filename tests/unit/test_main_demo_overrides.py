@@ -11,6 +11,9 @@ from screenshot_tool.demo_cli import DemoCLI
 from screenshot_tool.demo_common import output_dir_for
 from screenshot_tool.main import main
 
+# These tests drive the desktop-launch path with its Win32 parts faked.
+pytestmark = pytest.mark.usefixtures("pretend_windows_host")
+
 
 def _write_config(tmp_path: Path) -> Path:
     data = {

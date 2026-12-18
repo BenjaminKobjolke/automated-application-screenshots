@@ -5,12 +5,15 @@ server port -> find its window -> handle screenshot events through uploaded
 PNGs, one-off captures or video recording -> export.
 """
 
+from __future__ import annotations
+
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from . import config, desktop_demo, fancyzones
+from . import config, fancyzones
 from .app_logger import AppLogger
 from .config import DemoSpec
 from .demo_common import (
@@ -24,10 +27,10 @@ from .demo_common import (
 from .demo_launch import build_launch_command, child_env, write_app_settings_file
 from .demo_server import DemoServer
 from .network_demo_cli import NetworkDemoCLI
-from .recorder import Recorder
-from .window_finder import WindowFinder
-from .window_geometry import WindowGeometry
-from .window_stacking import WindowStacking
+from .platform_support import windows_only_error
+
+if TYPE_CHECKING:
+    from .recorder import Recorder
 
 TAIL_S = 0.5
 
@@ -77,6 +80,10 @@ class DemoCLI:
                     DemoServer("0.0.0.0", settings.network.port),
                     accept_timeout=settings.network.accept_timeout,
                 ).run(demos)
+            refusal = windows_only_error("Recording a launched desktop app")
+            if refusal is not None:
+                AppLogger.error(refusal)
+                return 1
             return run_all(demos, self._run_demo)
 
     def _run_demo(self, demo: DemoSpec, language: str | None = None) -> bool:
@@ -90,6 +97,13 @@ class DemoCLI:
         except FileNotFoundError as e:
             AppLogger.error(str(e))
             return False
+
+        # Desktop capture is Win32-only; importing it here keeps network demos portable.
+        from . import desktop_demo
+        from .recorder import Recorder
+        from .window_finder import WindowFinder
+        from .window_geometry import WindowGeometry
+        from .window_stacking import WindowStacking
 
         server = DemoServer()
         settings_file = write_app_settings_file(demo, Path(tempfile.gettempdir()))

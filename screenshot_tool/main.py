@@ -28,13 +28,22 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from . import config, idle_guard, live_main
+from types import ModuleType
+
+from . import config, live_main
 from .app_logger import AppLogger
-from .cli import ScreenshotCLI
 from .config_listing import list_config
 from .live_config import LiveSettings
+from .platform_support import is_windows, windows_only_error
 from .main_parser import build_parser
 from .web_config import WebDevice
+
+# The idle guard drives Win32 windows; other hosts have no desktop session to guard.
+idle_guard: ModuleType | None
+if is_windows():
+    from . import idle_guard
+else:
+    idle_guard = None
 
 
 def setup_utf8_console() -> None:
@@ -83,7 +92,8 @@ def main() -> int:
     if args.live or args.live_start:
         AppLogger.configure(stream=sys.stderr)
 
-    shows = idle_guard.shows_windows(
+    guard = _idle_guard()
+    shows = guard is not None and guard.shows_windows(
         list_mode=args.list,
         demo=bool(args.demo),
         compose=bool(args.compose),
@@ -93,21 +103,33 @@ def main() -> int:
         network_settings=config.settings.network,
     )
     if shows:
-        idle_guard.close_leftover_alerts()
-    warned = not args.skip_idle_check and shows and idle_guard.warn_if_active()
+        assert guard is not None
+        guard.close_leftover_alerts()
+    warned = not args.skip_idle_check and shows and guard is not None and guard.warn_if_active()
     try:
         return _run(args, live_settings)
     finally:
-        if warned and args.live_start is None:
-            idle_guard.notify_done()
+        if warned and guard is not None and args.live_start is None:
+            guard.notify_done()
+
+
+def _idle_guard() -> ModuleType | None:
+    """Return the Win32 idle guard, or None on hosts without a desktop to guard."""
+    return idle_guard
+
+
+def _refuse(feature: str) -> int | None:
+    """Log and return exit code 1 when a Windows-only feature runs elsewhere."""
+    message = windows_only_error(feature)
+    if message is None:
+        return None
+    AppLogger.error(message)
+    return 1
 
 
 def _run(args: argparse.Namespace, live_settings: LiveSettings | None) -> int:
     """Dispatch a parsed screenshot command to its selected workflow."""
-    if args.live:
-        assert live_settings is not None
-        return live_main.run_live(args, live_settings)
-    if args.live_start is not None:
+    if args.live or args.live_start is not None:
         assert live_settings is not None
         return live_main.run_live(args, live_settings)
 
@@ -138,7 +160,11 @@ def _run(args: argparse.Namespace, live_settings: LiveSettings | None) -> int:
             full_page=args.full_page,
         ).run(start_from=args.start_from)
 
-    # Create CLI instance
+    refused = _refuse("Desktop language capture")
+    if refused is not None:
+        return refused
+    from .cli import ScreenshotCLI
+
     cli = ScreenshotCLI(output_dir=args.output, delay=args.delay)
 
     # Run automated capture
