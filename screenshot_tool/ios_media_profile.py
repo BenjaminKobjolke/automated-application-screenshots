@@ -11,7 +11,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .ios_app_diagnostics import diagnostics_path
@@ -147,7 +147,7 @@ def load_profile(
     locales = _locales(data)
     devices = _devices(data, simulators or {})
     bundle = Path(_text(app, "app_bundle", "app."))
-    if bundle.is_absolute():
+    if PureWindowsPath(bundle).anchor:
         raise ProfileError("app.app_bundle must be relative to the profile (no machine paths)")
     return MediaProfile(
         source=path.resolve(),

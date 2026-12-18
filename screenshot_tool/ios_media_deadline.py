@@ -9,10 +9,13 @@ simulator's settings are restored, the lock is released and the app is stopped.
 from __future__ import annotations
 
 import signal
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import FrameType
+
+from .live_types import LiveError
 
 # Generous: a full batch of every locale and slot takes well under an hour.
 DEFAULT_MINUTES = {"capture": 120.0, "run": 120.0, "record": 30.0}
@@ -32,6 +35,9 @@ def deadline(minutes: float | None, what: str) -> Iterator[None]:
     if not minutes or threading.current_thread() is not threading.main_thread():
         yield
         return
+
+    if sys.platform == "win32":
+        raise LiveError("Timed iOS simulator operations require macOS")
 
     def expire(_signum: int, _frame: FrameType | None) -> None:
         raise DeadlineExceeded(

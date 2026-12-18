@@ -9,14 +9,15 @@ before anything destructive the target must be exactly the expected simulator:
 * the app bundle carries the profile's bundle id (only that app is uninstalled);
 * this process holds the simulator's exclusive lock.
 
-The lock is an advisory ``flock`` on a file per UDID. The kernel releases it when the
+The lock is a kernel lock on a file per UDID. The kernel releases it when the
 process ends, however it ends, so a leftover lock file never blocks a later run.
 """
 
 from __future__ import annotations
 
-import fcntl
+import errno
 import os
+import sys
 from pathlib import Path
 from types import TracebackType
 
@@ -24,6 +25,11 @@ from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_media_profile import MediaDevice, MediaProfile
 from .ios_simulator import SimulatorDevice, SimulatorInventory
 from .live_types import LiveError
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 LOCK_DIR_ENV = "SCREENSHOT_TOOL_SIMULATOR_LOCKS"
 
@@ -49,23 +55,36 @@ class SimulatorLock:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         handle = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if sys.platform == "win32":
+                # Leave the holder description readable by competing processes.
+                os.lseek(handle, 4096, os.SEEK_SET)
+                msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+                os.lseek(handle, 0, os.SEEK_SET)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno not in (errno.EAGAIN, errno.EACCES):
+                os.close(handle)
+                raise
             holder = _read_holder(handle)
             os.close(handle)
             raise LiveError(
                 f"simulator {self._path.stem} is in use by another media run ({holder}); "
                 "wait for it or stop it"
             ) from None
-        os.ftruncate(handle, 0)
-        os.write(handle, f"pid {os.getpid()}: {self._purpose}\n".encode())
+        try:
+            os.ftruncate(handle, 0)
+            os.write(handle, f"pid {os.getpid()}: {self._purpose}\n".encode())
+        except OSError:
+            os.close(handle)
+            raise
         self._handle = handle
 
     def release(self) -> None:
         """Give the lock back (idempotent)."""
         handle, self._handle = self._handle, None
         if handle is not None:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            # Closing the descriptor releases the kernel lock on both platforms.
             os.close(handle)
 
     def __enter__(self) -> SimulatorLock:

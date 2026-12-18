@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sys
 import threading
 from collections.abc import Callable
 from datetime import date, datetime, time, timezone
@@ -175,7 +176,7 @@ class MediaDisplay:
             if not failed and state is not None:
                 state.unlink(missing_ok=True)
         finally:
-            if previous is not None:
+            if sys.platform != "win32" and previous is not None:
                 signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         if interrupted is not None:
             raise interrupted
@@ -217,7 +218,7 @@ class MediaDisplay:
 
 def _block_alarm() -> set[int | signal.Signals] | None:
     """Block SIGALRM (main thread only); the mask before, to put back."""
-    if threading.current_thread() is not threading.main_thread():
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
         return None
     return signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
 

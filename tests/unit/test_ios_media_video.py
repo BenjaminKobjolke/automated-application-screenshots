@@ -57,6 +57,8 @@ def still_clip(path: Path, size: str = "800x1600") -> Path:
 
 
 def _recorder(tmp_path: Path, script: str = FAKE_RECORDER, clip: Path | None = None):
+    if sys.platform == "win32":
+        pytest.skip("The simctl recorder uses POSIX SIGINT and selectable pipes")
     program = tmp_path / "fake_recorder.py"
     program.write_text(script, encoding="utf-8")
 

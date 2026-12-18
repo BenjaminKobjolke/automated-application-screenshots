@@ -71,7 +71,8 @@ def test_run_command_derives_host_and_resolves_flutter_prefix(monkeypatch):
     ]
 
 
-def test_windows_run_command_uses_windows_host():
+def test_windows_run_command_uses_windows_host(monkeypatch):
+    monkeypatch.setattr("screenshot_tool.flutter_daemon.shutil.which", lambda _name: None)
     daemon = FlutterDaemon(settings(target=LiveTarget.WINDOWS, flutter=("flutter",), run_args=()))
 
     assert daemon.build_command("windows") == [

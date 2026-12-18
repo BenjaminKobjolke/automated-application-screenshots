@@ -209,13 +209,15 @@ def extract_frames(path: Path, folder: Path, poster_seconds: float) -> dict[str,
 
 
 def _aac_arguments() -> list[str]:
-    """Constant 256 kbps AAC: AudioToolbox keeps the rate even for silence, ffmpeg's own
+    """AudioToolbox and Media Foundation keep the rate even for silence, ffmpeg's own
     encoder drops silence to a few kbps (then the check reports it)."""
     encoders = subprocess.run(
         ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False
     ).stdout
     if " aac_at " in encoders:
         return ["-c:a", "aac_at", "-b:a", str(AUDIO_BITRATE), "-aac_at_mode", "cbr"]
+    if " aac_mf " in encoders:
+        return ["-c:a", "aac_mf", "-b:a", str(AUDIO_BITRATE)]
     return ["-c:a", "aac", "-b:a", str(AUDIO_BITRATE)]
 
 

@@ -161,6 +161,7 @@ def test_an_interrupt_during_restore_still_runs_every_step(tmp_path: Path):
     assert os.environ["SCREENSHOT_TOOL_SIMULATOR_LOCKS"].endswith("simulator-locks")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Requires POSIX alarm masking")
 def test_the_deadline_waits_until_every_restore_step_ran(tmp_path: Path):
     import signal
 
@@ -180,6 +181,7 @@ def test_the_deadline_waits_until_every_restore_step_ran(tmp_path: Path):
     assert signal.SIGALRM not in signal.pthread_sigmask(signal.SIG_BLOCK, set())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Requires POSIX alarm masking")
 def test_a_deadline_during_restore_still_clears_the_saved_state(tmp_path: Path):
     import signal
 

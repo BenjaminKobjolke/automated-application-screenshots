@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import signal
 from pathlib import Path
 
 import pytest
@@ -143,6 +144,7 @@ def test_cli_verify_prints_the_digest(exported, caplog):
 
 
 def test_scoped_capture_reports_incomplete_not_failed(tmp_path: Path, monkeypatch, caplog):
+    monkeypatch.setattr(ios_media_cli, "DEFAULT_MINUTES", {})
     harness = Harness(tmp_path)
     monkeypatch.setattr(ios_media_cli, "SimulatorInventory", lambda: harness.batch()._inventory)
     monkeypatch.setattr(
@@ -189,6 +191,7 @@ def test_the_updaters_own_test_vector():
     )
 
 
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="Requires POSIX alarm delivery")
 def test_a_stuck_simulator_command_stops_at_its_deadline_and_cleans_up(tmp_path: Path, monkeypatch):
     import time
 
