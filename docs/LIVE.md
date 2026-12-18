@@ -24,7 +24,7 @@ Add a `live` object to the app's screenshot config:
 }
 ```
 
-`target` is `windows` or `android_emulator`. `--target` can override it for one run. For Android, `avd` is the default emulator and `devices` optionally maps short names to AVD names. Pass `--live-device NAME` to select one of those names for a run. Pass `--live-log-dir FOLDER` with `--live` to keep `emulator.log` and `logcat.txt` from an Android live session in that folder; these are the same files a detached session writes, and a failed recovery's device-state message names both paths. This option has no effect on Windows targets. The tool matches a requested AVD exactly: if a different emulator is already running, it starts the requested AVD and stops only the emulator it started when the session receives `stop`; a matching emulator that was already running is reused and left open unless its health check requires a restart. Without an AVD request, the first running emulator is reused. Reused emulators are checked with `pm path android`; if that query takes 10 seconds or more, the tool shuts the emulator down and starts it fresh with the usual flags. Ordinary capture, reuse, recovery and launch paths refuse AVDs held by an owned shared session. Owned shared startup requires an AVD and refuses any already-running or unreadable target instead of reusing, restarting or killing it. If ordinary health recovery cannot shut an emulator down, startup fails with the emulator name, measured time and instructions to close it and retry. `headless: true` starts a new emulator without a window. Set `gpu` to `auto`, `host`, `swiftshader_indirect`, `angle_indirect`, or `guest` to select its graphics mode; when omitted, the emulator chooses its default. Try `gpu: "host"` when the emulator log says "Switching to software rendering" and the emulator crashes. A new emulator starts with `-crash-report-mode disabled`, so a pending crash report from an earlier crash never blocks start-up. Windows Flutter needs an unlocked interactive desktop. Android can run headless.
+`target` is `windows`, `android_emulator` or `ios_simulator` (macOS, see [iOS Simulator sessions](#ios-simulator-sessions)). `--target` can override it for one run. For Android, `avd` is the default emulator and `devices` optionally maps short names to AVD names. Pass `--live-device NAME` to select one of those names for a run. Pass `--live-log-dir FOLDER` with `--live` to keep `emulator.log` and `logcat.txt` from an Android live session in that folder; these are the same files a detached session writes, and a failed recovery's device-state message names both paths. This option has no effect on Windows targets. The tool matches a requested AVD exactly: if a different emulator is already running, it starts the requested AVD and stops only the emulator it started when the session receives `stop`; a matching emulator that was already running is reused and left open unless its health check requires a restart. Without an AVD request, the first running emulator is reused. Reused emulators are checked with `pm path android`; if that query takes 10 seconds or more, the tool shuts the emulator down and starts it fresh with the usual flags. Ordinary capture, reuse, recovery and launch paths refuse AVDs held by an owned shared session. Owned shared startup requires an AVD and refuses any already-running or unreadable target instead of reusing, restarting or killing it. If ordinary health recovery cannot shut an emulator down, startup fails with the emulator name, measured time and instructions to close it and retry. `headless: true` starts a new emulator without a window. Set `gpu` to `auto`, `host`, `swiftshader_indirect`, `angle_indirect`, or `guest` to select its graphics mode; when omitted, the emulator chooses its default. Try `gpu: "host"` when the emulator log says "Switching to software rendering" and the emulator crashes. A new emulator starts with `-crash-report-mode disabled`, so a pending crash report from an earlier crash never blocks start-up. Windows Flutter needs an unlocked interactive desktop. Android can run headless.
 
 `emulator` and `adb` are taken from PATH, otherwise from `ANDROID_HOME` or `ANDROID_SDK_ROOT` (`emulator/`, `platform-tools/`); if none has them, `start` fails with an error naming the missing program and where it looked.
 
@@ -172,7 +172,7 @@ A `shot` without `screen` captures the current app state without sending `naviga
 {"command":"shot","out":"output/moved.png"}
 ```
 
-The same commands work with `windows` and `android_emulator` targets.
+The same commands work with `windows`, `android_emulator` and `ios_simulator` targets; on `ios_simulator` a `shot` is a native display capture and `full` is refused (see below).
 
 #### System windows on Android emulators
 
@@ -218,6 +218,28 @@ During startup, a connection that closes before replying to `reset_done`, or sta
 The `section`, `record_id` and `language` fields on `navigate` and the `full` field on `screenshot` are optional. `list_screens` screen items may include a `sections` array of registered section keys and a `record_id` string describing the accepted id (for example, `todo id`). See the connector's `docs/LIVE_SCREENS.md` for registering record screens. Apps must expose a theme hook to support `set_theme`; when no hook is available they should send an `error` event such as `theme switching is not supported by this app`.
 
 Any operation can reply with the existing `error` event and a message. After a hot restart the app reconnects; the tool accepts the new connection and resets it before continuing. The shared connector guide covers screen registration, debug-only use, test login setup, and screen preparation.
+
+## iOS Simulator sessions
+
+On macOS with Xcode, `target: "ios_simulator"` runs `flutter run -d <UDID>` on one dedicated simulator. Set `live.simulator` to its exact UDID or exact unique name (for example a simulator created only for screenshots with `xcrun simctl create`). The tool refuses `booted`, unknown, unavailable and duplicate names instead of guessing. It boots the simulator when it is shut down and shuts it down on `stop` only when this session booted it; a simulator that was already running is left running.
+
+```json
+{
+  "live": {
+    "target": "ios_simulator",
+    "simulator": "GoRabbits Media iPhone 17 Pro",
+    "port": 8767,
+    "flutter": ["flutter"],
+    "project_dir": "../app",
+    "run_args": ["-t", "lib/main_fixture.dart"],
+    "app_settings": {"keep_session": "true"}
+  }
+}
+```
+
+A `shot` on this target is a real display capture (`xcrun simctl io <UDID> screenshot --mask=ignored`), so it has the device's native pixel size and status bar. Each capture first asks the app for its own frame and compares it with the display (the status bar and home indicator bands excluded); a system alert, a permission sheet or another app on the display fails the shot instead of saving it. The PNG is written atomically and is opaque RGB. `full` (a long app render) is refused because it would not be a display capture. `home` is Android-only.
+
+Store media batches use the same capture path without the Flutter daemon; see [IOS_MEDIA.md](IOS_MEDIA.md).
 
 ## Troubleshooting
 
