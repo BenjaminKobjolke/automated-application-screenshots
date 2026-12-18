@@ -181,3 +181,78 @@ Done, apart from the blocked and pending items in the status table. For a new ru
   and 5 Windows-only tests (`DETACHED_PROCESS`, drive-letter paths); `main` itself cannot
   install on macOS (pywin32). Translator 58 passed; app fixture + InfoPlist tests 23 passed;
   icon tool 16 passed.
+
+## M2 delta (2026-12-18, revision M2 of the handoff)
+
+Chronology above is unchanged; this section records the M2 follow-up.
+
+- Correction: the early log entry "10 tests, unchanged from baseline" described 10 failing
+  tests, not a pass. They now run deterministically: Android tests get stub `adb`/`emulator`
+  programs (exit 97 if ever executed), and Windows-only tests are marked `windows` and
+  reported as skipped "unverified here" on macOS, never skipped just to turn green.
+  Tool suite on macOS: 1124 passed, 6 skipped (5 Windows-only, 1 pre-existing batch-file test).
+- Provenance (M2.1): producer candidate record (`candidate-<version>.json`, unapproved),
+  framed mediaDigest matching the updater's own test vector, `verify --run --export`; fresh
+  candidate `20261218T181731Z-cea4`, digest `75dda681…67fb9`; consumer lint/simulate/true
+  rerun and one-pixel/replacement/omission/order/allowRemoval cases plus producer verify on
+  the same tampered copies; gallery inspected at full resolution. Deferred: Pro Max slot
+  (simulator created, not in the manifest's required slots) and the iOS 16.4 runtime.
+- Branches (M2.2): merge-tree clean with the updater's app head, no shared files; combined
+  tree tests identical to either side alone; Release inventory beyond strings (packaged
+  assets, plugin registration, otool linkage, privacy manifests, unsigned result); network
+  observation across startup, background, foreground and relaunch.
+- Simulators (M2.3): exact UDID/model/runtime/bundle id with a flock lock per simulator;
+  system language and region per store locale; environment bound into receipts, resume
+  refused on change; frame check rejects error screens and overlays.
+- App Previews (M2.4): separate preset, encoder and validator; scripted genuine interaction;
+  four candidates (phone/tablet × en/de) with first/middle/last/poster frames; Apple
+  acceptance unverified.
+- Recovery (M2.5): exit 3 for partial runs; offline commands never touch simctl; an overall
+  deadline per simulator command (an 80-minute hang was observed once and not reproduced);
+  icon generation scoped to a workspace with a journaled swap that survives process death;
+  translator base-mode conflicts refused when requested, offline draft checks.
+- Review (M2.6), Opus 5.5 medium: 4 important + 9 minor. Fixed: restore after partial writes,
+  failed reboots, interrupts and kills (state file per simulator); fixture build lock and
+  guarded Xcode-config recovery; icon command lock and mid-run edit protection; App Preview
+  startup errors, lost frames, crop bound, stream count; verify crash; export ordering;
+  dirty-tree hash and frozen run date; ICU/printf placeholder accuracy. Challenged: base mode
+  `pt_BR` writing `pt_BR.json` is the unchanged legacy naming (separate file, nothing lost).
+- Recheck 1 (fresh reviewer): 3 important, 7 minor. Fixed:
+  - untracked files were missed from a subfolder, and Latin-1 diffs crashed;
+  - a unit after a placeholder hid it;
+  - a source edit after the catalog swap;
+  - stale-lock takeover;
+  - `check-config` when recovery refuses;
+  - the deadline during restore;
+  - the recording date;
+  - extra tracks and the closing-wait tail.
+
+  Challenged: restore boots a simulator the run did not boot. It was running when the run
+  began, so that restores its original state.
+- Recheck 2 (fresh reviewer, round-2 diffs only): 2 important, 3 minor, all fixed:
+  - the stale-lock takeover now verifies what it renamed;
+  - words after a percent sign in any spacing (`5 %ige`, `%age`);
+  - the saved state is cleared before a held-back alarm fires, and the old mask is restored;
+  - a failed `git status` is not read as clean;
+  - recovery when no config exists.
+
+  These round-3 fixes have unit tests but were not reviewed again.
+- Final suites:
+  - tool: 1130 passed, 6 skipped;
+  - app tools (icon and launcher): 31 passed;
+  - translator: 77 passed.
+- Final heads:
+  - tool: this commit, after a4c5bd1;
+  - app: 770ce34d;
+  - translator: e867fb8;
+  - updater (read-only): 7569d45.
+
+  `merge-tree` of the app head with the updater's app head d2b2caf7 is clean.
+- The updater session asked about pubspec assets and the onboarding files. My branch
+  touches none of them, and I answered it.
+- Limitations: the analyzer batch is Windows-only (ruff/mypy used); network evidence is
+  observation on a shared host network, one redacted name lookup per launch unattributed;
+  ProRes previews not produced; no physical device; owner approval not recorded.
+- Evidence: app worktree `build/ios_store_media/candidates/20261218T181731Z-cea4/evidence/`,
+  `build/ios_store_media/evidence/m2/` (release inventory, network), `build/ios_store_media/
+  app-previews/`; integration note `docs/IOS_MEDIA_INTEGRATION_NOTE.md`.
