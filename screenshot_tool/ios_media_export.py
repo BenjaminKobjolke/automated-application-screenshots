@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .ios_media_candidate import candidate_path, media_digest, write_candidate
 from .ios_media_profile import MediaProfile
 from .ios_media_run import capture_path, file_sha256, load_run
 from .ios_media_slots import LOOKUP_VERSION, SETS_SCHEMA
@@ -36,6 +37,8 @@ class ExportResult:
 
     sets_file: Path
     replaced: Path | None
+    candidate: Path  # producer record next to the media folder (ios_media_candidate)
+    media_digest: str
 
 
 def export_run(
@@ -58,7 +61,11 @@ def export_run(
         if staging.exists():
             shutil.rmtree(staging)
     _write_receipt(run_directory, destination, sets)
-    return ExportResult(destination / SETS_FILE, replaced)
+    _keep_previous(candidate_path(export_root, profile.version), replaced)
+    candidate = write_candidate(profile, run_directory, export_root, sets)
+    return ExportResult(
+        destination / SETS_FILE, replaced, candidate, media_digest(destination / SETS_FILE)
+    )
 
 
 def build_sets(profile: MediaProfile) -> dict[str, object]:
@@ -126,3 +133,11 @@ def _write_receipt(run_directory: Path, destination: Path, sets: dict[str, objec
     (run_directory / EXPORT_RECEIPT).write_text(
         json.dumps(receipt, indent=2) + "\n", encoding="utf-8"
     )
+
+
+def _keep_previous(candidate: Path, replaced: Path | None) -> None:
+    """A replaced export keeps its candidate record beside it."""
+    if candidate.exists():
+        if replaced is None:
+            raise ExportError(f"{candidate} exists without its export; move it away first")
+        os.replace(candidate, candidate.with_name(f"{replaced.name}.candidate.json"))

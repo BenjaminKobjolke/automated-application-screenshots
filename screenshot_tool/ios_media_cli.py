@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .app_logger import AppLogger
-from .ios_media_capture import MediaBatch
+from .ios_media_candidate import verify_export
+from .ios_media_capture import CaptureResult, MediaBatch
 from .ios_media_doctor import run_doctor
 from .ios_media_export import ExportError, export_run
 from .ios_media_profile import MediaProfile, ProfileError, load_profile
@@ -27,8 +28,9 @@ from .ios_simulator import SimulatorError, SimulatorInventory
 from .live_types import LiveError
 
 EXIT_OK = 0
-EXIT_PROBLEMS = 1
+EXIT_PROBLEMS = 1  # a capture failed, validation found problems, a check did not pass
 EXIT_USAGE = 2
+EXIT_INCOMPLETE = 3  # this capture succeeded, but shots outside its scope are still missing
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("validate", "check a run against the profile and media contract"),
         ("review", "write the run's review gallery"),
         ("export", "write the updater media folder from a validated run"),
+        ("verify", "check an export against the run's reviewed captures; print mediaDigest"),
         ("record", "record a walkthrough video of every scene for one slot and locale"),
     ):
         command = commands.add_parser(name, help=text)
@@ -65,8 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--resume", metavar="RUN_ID")
             command.add_argument("--slot", action="append", default=[])
             command.add_argument("--locale", action="append", default=[])
-        if name in ("validate", "review", "export"):
+        if name in ("validate", "review", "export", "verify"):
             command.add_argument("--run", type=Path, required=True, help="run directory")
+        if name == "verify":
+            command.add_argument("--export", type=Path, required=True, help="export root")
         if name == "export":
             command.add_argument("--export", type=Path, required=True, help="export root")
             command.add_argument("--replace", action="store_true")
@@ -85,35 +90,75 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _dispatch(args: argparse.Namespace, profile: MediaProfile) -> int:
-    if args.command == "doctor":
-        return _doctor(profile)
-    if args.command == "plan":
-        return _plan(profile)
-    if args.command in ("capture", "run"):
-        result = MediaBatch(profile, SimulatorInventory()).capture(
-            args.out, args.resume, args.slot, args.locale
-        )
-        AppLogger.info(f"run {result.record.run_id}: {len(result.record.shots)} capture(s)")
-        for failure in result.record.failures:
-            AppLogger.error(failure)
-        if result.missing:
-            AppLogger.warning(f"{len(result.missing)} shot(s) still missing; resume with --resume")
-        if args.command == "capture":
-            return EXIT_OK if result.complete else EXIT_PROBLEMS
-        return _check_and_review(profile, result.run_directory)
-    if args.command == "record":
-        video = Walkthrough(profile, SimulatorInventory()).record(
-            args.out, args.slot, args.locale, args.dwell
-        )
-        AppLogger.info(f"video written to {video.folder} (receipt {video.receipt.name})")
-        return EXIT_OK
-    if args.command in ("validate", "review"):
-        return _check_and_review(profile, args.run, write=args.command == "review")
+    handlers: dict[str, Callable[[argparse.Namespace, MediaProfile], int]] = {
+        "doctor": lambda _args, p: _doctor(p),
+        "plan": lambda _args, p: _plan(p),
+        "capture": _capture,
+        "run": _capture,
+        "record": _record,
+        "validate": lambda a, p: _check_and_review(p, a.run, write=False),
+        "review": lambda a, p: _check_and_review(p, a.run, write=True),
+        "verify": lambda a, p: _verify(p, a.run, a.export),
+        "export": _export,
+    }
+    return handlers[args.command](args, profile)
+
+
+def _capture(args: argparse.Namespace, profile: MediaProfile) -> int:
+    result = MediaBatch(profile, SimulatorInventory()).capture(
+        args.out, args.resume, args.slot, args.locale
+    )
+    AppLogger.info(f"run {result.record.run_id}: {len(result.record.shots)} capture(s)")
+    for failure in result.record.failures:
+        AppLogger.error(failure)
+    if args.command == "capture":
+        return _capture_outcome(result)
+    if result.missing:
+        AppLogger.warning(f"{len(result.missing)} shot(s) still missing; resume with --resume")
+    return _check_and_review(profile, result.run_directory)
+
+
+def _record(args: argparse.Namespace, profile: MediaProfile) -> int:
+    video = Walkthrough(profile, SimulatorInventory()).record(
+        args.out, args.slot, args.locale, args.dwell
+    )
+    AppLogger.info(f"video written to {video.folder} (receipt {video.receipt.name})")
+    return EXIT_OK
+
+
+def _export(args: argparse.Namespace, profile: MediaProfile) -> int:
     exported = export_run(profile, args.run, args.export, args.replace)
     AppLogger.info(f"exported {exported.sets_file}")
+    AppLogger.info(f"mediaDigest {exported.media_digest} (candidate record {exported.candidate})")
     if exported.replaced is not None:
         AppLogger.info(f"previous export kept at {exported.replaced}")
     return EXIT_OK
+
+
+def _capture_outcome(result: CaptureResult) -> int:
+    """Tell a failed capture apart from one that only left other shots for later."""
+    run = result.record.run_id
+    if result.record.failures:
+        AppLogger.error(f"capture failed; fix the cause, then: capture --resume {run}")
+        return EXIT_PROBLEMS
+    if result.missing:
+        AppLogger.warning(
+            f"partial run {run}: everything requested was captured; {len(result.missing)} "
+            f"shot(s) of other locales or slots are not yet taken (capture --resume {run}, "
+            "or run for all of them). Exit 3 = incomplete, not an error."
+        )
+        return EXIT_INCOMPLETE
+    return EXIT_OK
+
+
+def _verify(profile: MediaProfile, run_directory: Path, export_root: Path) -> int:
+    issues, digest = verify_export(profile, run_directory, export_root)
+    for issue in issues:
+        AppLogger.error(issue)
+    if digest is not None:
+        AppLogger.info(f"mediaDigest {digest}")
+    AppLogger.info("export matches the run" if not issues else f"{len(issues)} problem(s)")
+    return EXIT_OK if not issues else EXIT_PROBLEMS
 
 
 def _check_and_review(profile: MediaProfile, run_directory: Path, write: bool = True) -> int:
