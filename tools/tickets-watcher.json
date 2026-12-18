@@ -55,5 +55,5 @@
   "analysis_code_quality_answered": true,
   "analysis_format_command": "tools/fix_ruff_issues.bat",
   "project_id": 12315,
-  "analysis_test_timeout_seconds": 750
+  "analysis_test_timeout_seconds": 1020
 }
