@@ -5,7 +5,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from screenshot_tool.native_frame_check import MAX_MEAN_DIFFERENCE, compare_frames
+from screenshot_tool.native_frame_check import (
+    MAX_CELL_DIFFERENCE,
+    MAX_MEAN_DIFFERENCE,
+    compare_frames,
+)
 
 APP_SIZE = (402, 874)
 NATIVE_SIZE = (1206, 2622)
@@ -59,4 +63,14 @@ def test_different_aspect_ratio_never_matches(tmp_path: Path):
     native = _app_frame().resize((2064, 2752), Image.Resampling.BICUBIC)
     agreement = compare_frames(_native(tmp_path, native), _png_bytes(_app_frame()))
     assert agreement.mean_difference == 255.0
+    assert not agreement.matches
+
+
+def test_a_small_banner_that_barely_moves_the_mean_is_rejected(tmp_path: Path):
+    native = _app_frame().resize(NATIVE_SIZE, Image.Resampling.BICUBIC)
+    top, bottom = int(NATIVE_SIZE[1] * 0.08), int(NATIVE_SIZE[1] * 0.12)
+    ImageDraw.Draw(native).rectangle((0, top, NATIVE_SIZE[0], bottom), fill=(90, 90, 255))
+    agreement = compare_frames(_native(tmp_path, native), _png_bytes(_app_frame()))
+    assert agreement.mean_difference <= MAX_MEAN_DIFFERENCE
+    assert agreement.worst_cell > MAX_CELL_DIFFERENCE
     assert not agreement.matches

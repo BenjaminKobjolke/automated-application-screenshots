@@ -21,6 +21,10 @@ BOTTOM_BAND = 0.04
 # antialiasing between logical and native resolution stay well below this; a sheet or
 # another screen is far above it.
 MAX_MEAN_DIFFERENCE = 12.0
+# The same, for the worst cell of a coarse grid: a banner or toast over a small part of the
+# screen hardly moves the mean but differs strongly in its cells.
+GRID = (12, 24)
+MAX_CELL_DIFFERENCE = 40.0
 
 
 @dataclass(frozen=True)
@@ -30,11 +34,14 @@ class FrameAgreement:
     mean_difference: float
     native_size: tuple[int, int]
     app_size: tuple[int, int]
+    worst_cell: float = 0.0
 
     @property
     def matches(self) -> bool:
         """Whether the two frames show the same content."""
-        return self.mean_difference <= MAX_MEAN_DIFFERENCE
+        return (
+            self.mean_difference <= MAX_MEAN_DIFFERENCE and self.worst_cell <= MAX_CELL_DIFFERENCE
+        )
 
 
 def compare_frames(native_png: Path, app_png: bytes) -> FrameAgreement:
@@ -44,14 +51,17 @@ def compare_frames(native_png: Path, app_png: bytes) -> FrameAgreement:
         app = app_file.convert("RGB")
     native_size = native.size
     if abs(_aspect(native.size) - _aspect(app.size)) > 0.02:
-        return FrameAgreement(255.0, native_size, app.size)
+        return FrameAgreement(255.0, native_size, app.size, 255.0)
     scaled = native.resize(app.size, Image.Resampling.LANCZOS)
     top = int(app.size[1] * TOP_BAND)
     bottom = app.size[1] - int(app.size[1] * BOTTOM_BAND)
     box = (0, top, app.size[0], bottom)
-    difference = ImageChops.difference(scaled.crop(box), app.crop(box))
-    mean = sum(ImageStat.Stat(difference).mean) / 3
-    return FrameAgreement(round(mean, 2), native_size, app.size)
+    difference = ImageChops.difference(scaled.crop(box), app.crop(box)).convert("L")
+    mean = ImageStat.Stat(difference).mean[0]
+    cells = difference.resize(GRID, Image.Resampling.BOX)
+    _lowest, highest = cells.getextrema()  # an "L" image: (min, max) as numbers
+    worst = float(highest)  # type: ignore[arg-type]
+    return FrameAgreement(round(mean, 2), native_size, app.size, round(worst, 2))
 
 
 def _aspect(size: tuple[int, int]) -> float:

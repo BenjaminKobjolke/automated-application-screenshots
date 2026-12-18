@@ -47,7 +47,14 @@ class SimulatorDeviceControl:
             if result.returncode != 0 and not already:
                 raise SimulatorError(f"boot of {self.device.name} failed: {result.stderr.strip()}")
             booted_here = not already
-        self._checked(["bootstatus", self.udid, "-b"], timeout, "boot readiness")
+        # "-b" would boot a device someone shut down meanwhile, without this call owning it.
+        readiness = ["bootstatus", self.udid, "-b"] if booted_here else ["bootstatus", self.udid]
+        try:
+            self._checked(readiness, timeout, "boot readiness")
+        except SimulatorError:
+            if booted_here:
+                self._run(["shutdown", self.udid], _SHORT_TIMEOUT_S)
+            raise
         return booted_here
 
     def shutdown(self) -> None:

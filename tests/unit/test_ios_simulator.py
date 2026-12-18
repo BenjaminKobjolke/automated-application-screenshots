@@ -135,3 +135,17 @@ def test_simctl_failure_is_reported_with_step_and_device():
 def test_appearance_rejects_unknown_style():
     with pytest.raises(SimulatorError):
         _control(FakeSimctl()).set_appearance("sepia")
+
+
+def test_failed_readiness_after_an_owned_boot_shuts_the_device_down():
+    fake = FakeSimctl()
+    fake.handlers["bootstatus"] = lambda _c: (1, "", "timed out")
+    with pytest.raises(SimulatorError, match="boot readiness"):
+        _control(fake).boot(5)
+    assert fake.calls[-1] == ["shutdown", PRO_UDID]
+
+
+def test_readiness_wait_on_a_reused_device_never_boots_it():
+    fake = FakeSimctl()
+    _control(fake, "Booted").boot(5)
+    assert fake.calls[-1] == ["bootstatus", PRO_UDID]
