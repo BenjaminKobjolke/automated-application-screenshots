@@ -111,13 +111,14 @@ def failure(
 ) -> str:
     """A failure line without machine paths (run, app bundle, profile folder and home)."""
     text = str(error)
-    replacements = [(directory, "<run>")]
+    paths = [(directory, "<run>")]
     if profile is not None:
-        replacements += [(profile.app_bundle, "<app>"), (profile.source.parent, "<profile>")]
-    replacements.append((Path.home(), "~"))
-    for path, label in replacements:
-        text = text.replace(str(path), label)
-        text = text.replace(str(path.resolve()), label)
+        paths += [(profile.app_bundle, "<app>"), (profile.source.parent, "<profile>")]
+    paths.append((Path.home(), "~"))
+    forms = {(str(p), label) for path, label in paths for p in (path, path.resolve())}
+    # Longest first: "/tmp/x" must not be replaced inside "/private/tmp/x".
+    for form, label in sorted(forms, key=lambda item: -len(item[0])):
+        text = text.replace(form, label)
     return f"{where}: {text}"
 
 

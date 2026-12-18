@@ -177,3 +177,15 @@ def test_failure_lines_shorten_app_and_profile_paths_outside_home(tmp_path: Path
     line = failure("x", error, tmp_path / "run", profile)
 
     assert str(tmp_path) not in line and "<app>" in line and "<profile>" in line
+
+
+def test_failure_lines_shorten_resolved_and_unresolved_forms(tmp_path: Path):
+    link = tmp_path / "link"
+    real = tmp_path / "real"
+    real.mkdir()
+    link.symlink_to(real)
+    error = RuntimeError(f"cannot write {real}/a.png or {link}/b.png")
+
+    line = failure("x", error, link)
+
+    assert line == "x: cannot write <run>/a.png or <run>/b.png"

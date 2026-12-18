@@ -128,7 +128,11 @@ class SimulatorRecording:
         """Start recording and wait until simctl reports it is recording."""
         self._raw.parent.mkdir(parents=True, exist_ok=True)
         process = self._popen(
-            self._command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            self._command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
         )
         self._process = process
         if not _wait_for_line(process, _STARTED, _START_TIMEOUT_S):

@@ -123,7 +123,7 @@ def load_profile(
         raise ProfileError("app.app_bundle must be relative to the profile (no machine paths)")
     return MediaProfile(
         source=path.resolve(),
-        app_bundle=app_bundle or (path.parent / bundle).resolve(),
+        app_bundle=(app_bundle or path.parent / bundle).resolve(),
         bundle_id=_text(app, "bundle_id", "app."),
         app_settings=_object(app, "app_settings", required=False),
         connect_timeout=_positive(app.get("connect_timeout", 240), "app.connect_timeout"),
