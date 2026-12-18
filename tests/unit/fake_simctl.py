@@ -70,6 +70,9 @@ class FakeSimctl:
             key = call[5]
             self.global_defaults[key] = call[7:] if call[6:7] == ["-array"] else call[6]
             return 0, "", ""
+        if call[0] == "spawn" and call[2:4] == ["defaults", "delete"]:
+            found = self.global_defaults.pop(call[5], None) is not None
+            return (0, "", "") if found else (1, "", "Domain pair does not exist")
         if call[0] == "ui" and call[2] == "content_size":
             if len(call) == 4:
                 self.content_size = call[3]

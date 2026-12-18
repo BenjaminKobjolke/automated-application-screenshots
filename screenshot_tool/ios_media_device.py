@@ -12,8 +12,11 @@ step fails. A simulator is shut down only if this tool booted it.
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Callable
 from datetime import date, datetime, time, timezone
+from pathlib import Path
 
 from .app_logger import AppLogger
 from .ios_media_ownership import dedicated_device
@@ -52,7 +55,13 @@ def status_bar_instant(time_text: str, day: date) -> str:
 
 
 class MediaDisplay:
-    """Display settings of one simulator for the length of a batch or recording."""
+    """Display settings of one simulator for the length of a batch or recording.
+
+    The original settings are also written to ``state_file`` (next to the simulator's
+    lock) before anything changes. A run killed outright leaves that file behind, and the
+    next run takes the original settings from it instead of reading the media settings
+    the killed run left on the device.
+    """
 
     def __init__(
         self,
@@ -60,22 +69,32 @@ class MediaDisplay:
         profile: MediaProfile,
         boot_timeout: float,
         today: Callable[[], date] = date.today,
+        state_file: Path | None = None,
     ) -> None:
         self._control = control
         self._profile = profile
         self._boot_timeout = boot_timeout
         self._today = today
+        self._state_file = state_file
         self._saved: dict[str, object] = {}
         self._locale_changed = False
 
     def prepare(self) -> None:
-        """Record the current settings, then apply appearance and Dynamic Type."""
+        """Record the original settings, then apply appearance and Dynamic Type."""
         control = self._control
-        self._saved = {
-            "appearance": control.appearance(),
-            "content_size": control.content_size(),
-            "locale": control.system_locale(),
-        }
+        leftover = self._load_state()
+        if leftover is not None:
+            AppLogger.warning(
+                "a killed run left this simulator changed; restoring its saved settings"
+            )
+            self._saved, self._locale_changed = leftover, True
+        else:
+            self._saved = {
+                "appearance": control.appearance(),
+                "content_size": control.content_size(),
+                "locale": control.system_locale(),
+            }
+            self._store_state()
         control.set_appearance(self._profile.appearance)
         control.set_content_size(self._profile.content_size)
 
@@ -83,8 +102,8 @@ class MediaDisplay:
         """Switch the system language and region (rebooting if needed) and fix the status bar."""
         wanted = SystemLocale((locale.store_locale,), locale.region)
         if self._control.system_locale() != wanted:
+            self._locale_changed = True  # before the first write: a partial write is a change
             self._control.set_system_locale(wanted)
-            self._locale_changed = True
             self._control.reboot(self._boot_timeout)
             # A reboot resets the display settings.
             self._control.set_appearance(self._profile.appearance)
@@ -92,15 +111,27 @@ class MediaDisplay:
         self._control.override_status_bar(self.status_bar_value())
 
     def status_bar_value(self) -> str:
-        """The ``--time`` value: today at the profile's time."""
+        """The ``--time`` value: the run's date at the profile's time."""
         return status_bar_instant(self._profile.status_bar_time, self._today())
 
     def restore(self, booted_here: bool) -> None:
-        """Undo every change; each step is attempted even if one fails."""
+        """Undo every change; each step is attempted even if one fails or is interrupted.
+
+        The device is booted first if a failed reboot left it shut down, since every
+        other step needs a running simulator. An interruption (Ctrl-C, the deadline) is
+        re-raised only after the last step.
+        """
         control = self._control
-        steps: list[tuple[str, Callable[[], None]]] = [
+        if not self._saved:  # prepare never recorded anything, so nothing was changed
+            steps: list[tuple[str, Callable[[], None]]] = (
+                [("shutdown", control.shutdown)] if booted_here else []
+            )
+            self._run_steps(steps)
+            return
+        steps = [
+            ("boot", lambda: control.ensure_booted(self._boot_timeout)),
             # simctl cannot read overrides back, so the status bar is cleared, not restored.
-            ("status bar", control.clear_status_bar)
+            ("status bar", control.clear_status_bar),
         ]
         appearance = self._saved.get("appearance")
         if appearance in ("light", "dark"):
@@ -116,8 +147,56 @@ class MediaDisplay:
                 steps.append(("reboot", lambda: control.reboot(self._boot_timeout)))
         if booted_here:
             steps.append(("shutdown", control.shutdown))
+        if self._run_steps(steps) and self._state_file is not None:
+            self._state_file.unlink(missing_ok=True)
+
+    @staticmethod
+    def _run_steps(steps: list[tuple[str, Callable[[], None]]]) -> bool:
+        """Run every step; True when all succeeded. An interruption is re-raised at the end."""
+        interrupted: BaseException | None = None
+        failed = False
         for name, step in steps:
             try:
                 step()
             except SimulatorError as error:
+                failed = True
                 AppLogger.warning(f"could not restore simulator {name}: {error}")
+            except BaseException as error:  # noqa: BLE001 - finish restoring, then re-raise
+                failed = True
+                AppLogger.warning(f"simulator {name} not restored: interrupted")
+                interrupted = interrupted or error
+        if interrupted is not None:
+            raise interrupted
+        return not failed
+
+    def _store_state(self) -> None:
+        if self._state_file is None:
+            return
+        locale = self._saved["locale"]
+        assert isinstance(locale, SystemLocale)
+        payload = {
+            "appearance": self._saved["appearance"],
+            "content_size": self._saved["content_size"],
+            "languages": list(locale.languages),
+            "region": locale.region,
+        }
+        partial = self._state_file.with_suffix(".partial")
+        partial.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(partial, self._state_file)
+
+    def _load_state(self) -> dict[str, object] | None:
+        if self._state_file is None or not self._state_file.is_file():
+            return None
+        try:
+            data = json.loads(self._state_file.read_text(encoding="utf-8"))
+            locale = SystemLocale(tuple(data["languages"]), str(data["region"]))
+            return {
+                "appearance": data["appearance"],
+                "content_size": data["content_size"],
+                "locale": locale,
+            }
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SimulatorError(
+                f"unreadable saved simulator settings {self._state_file.name}: {error}; "
+                "check the simulator by hand, then delete the file"
+            ) from error

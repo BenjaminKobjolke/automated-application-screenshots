@@ -14,7 +14,7 @@ from datetime import date
 
 from .ios_media_device import MediaDisplay
 from .ios_media_environment import device_facts
-from .ios_media_ownership import SimulatorLock, dedicated_device
+from .ios_media_ownership import SimulatorLock, dedicated_device, lock_directory
 from .ios_media_profile import MediaDevice, MediaProfile
 from .ios_simulator import SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
@@ -45,9 +45,12 @@ def media_simulator(
     with SimulatorLock(resolved.udid, purpose):
         facts = device_facts(resolved, inventory.run)
         control = SimulatorDeviceControl(resolved, inventory.run)
-        booted_here = control.boot(BOOT_TIMEOUT_S)
-        display = MediaDisplay(control, profile, BOOT_TIMEOUT_S, today)
+        state = lock_directory() / f"{resolved.udid}.display.json"
+        display = MediaDisplay(control, profile, BOOT_TIMEOUT_S, today, state)
+        booted_here = False
         try:
+            # Inside the try: an interrupt right after booting still restores and shuts down.
+            booted_here = control.boot(BOOT_TIMEOUT_S)
             display.prepare()
             yield SlotSimulator(control, display, facts)
         finally:

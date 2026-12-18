@@ -201,21 +201,48 @@ class SimulatorDeviceControl:
         )
 
     def set_system_locale(self, locale: SystemLocale) -> None:
-        """Write the simulator-wide languages and region; they apply after a reboot."""
-        prefix = ["spawn", self.udid, "defaults", "write", "-g"]
+        """Write the simulator-wide languages and region; they apply after a reboot.
+
+        An empty value deletes the key, so a simulator that had none gets none back.
+        """
+        prefix = ["spawn", self.udid, "defaults"]
         if locale.languages:
             self._checked(
-                [*prefix, "AppleLanguages", "-array", *locale.languages],
+                [*prefix, "write", "-g", "AppleLanguages", "-array", *locale.languages],
                 _SHORT_TIMEOUT_S,
                 "language write",
             )
+        else:
+            self._run([*prefix, "delete", "-g", "AppleLanguages"], _SHORT_TIMEOUT_S)
         if locale.region:
-            self._checked([*prefix, "AppleLocale", locale.region], _SHORT_TIMEOUT_S, "region write")
+            self._checked(
+                [*prefix, "write", "-g", "AppleLocale", locale.region],
+                _SHORT_TIMEOUT_S,
+                "region write",
+            )
+        else:
+            self._run([*prefix, "delete", "-g", "AppleLocale"], _SHORT_TIMEOUT_S)
 
     def reboot(self, timeout: float) -> None:
-        """Shut down and boot again (system locale changes need it); ownership is unchanged."""
-        self._checked(["shutdown", self.udid], _SHORT_TIMEOUT_S, "shutdown")
-        self._checked(["boot", self.udid], _SHORT_TIMEOUT_S, "boot")
+        """Shut down and boot again (system locale changes need it); ownership is unchanged.
+
+        Tolerates a device that is already shut down or already booted, so it can also
+        repair a half-done earlier reboot.
+        """
+        result = self._run(["shutdown", self.udid], _SHORT_TIMEOUT_S)
+        if result.returncode != 0 and "current state: Shutdown" not in result.stderr:
+            raise SimulatorError(
+                f"simctl shutdown on {self.device.name} failed: {result.stderr.strip()}"
+            )
+        self.ensure_booted(timeout)
+
+    def ensure_booted(self, timeout: float) -> None:
+        """Boot unless it already runs, and wait until it is ready."""
+        result = self._run(["boot", self.udid], _SHORT_TIMEOUT_S)
+        if result.returncode != 0 and "current state: Booted" not in result.stderr:
+            raise SimulatorError(
+                f"simctl boot on {self.device.name} failed: {result.stderr.strip()}"
+            )
         self._checked(["bootstatus", self.udid, "-b"], timeout, "boot readiness")
 
     def _checked(
