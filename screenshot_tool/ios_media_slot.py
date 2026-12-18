@@ -51,7 +51,7 @@ def media_simulator(
         try:
             # Inside the try: an interrupt right after booting still restores and shuts down.
             booted_here = control.boot(BOOT_TIMEOUT_S)
-            display.prepare()
+            display.prepare(booted_here)
             yield SlotSimulator(control, display, facts)
         finally:
             display.restore(booted_here)

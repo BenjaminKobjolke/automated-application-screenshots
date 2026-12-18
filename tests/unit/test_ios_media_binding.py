@@ -11,7 +11,8 @@ import pytest
 from ios_media_helpers import Harness
 
 from screenshot_tool.ios_media_capture import MediaBatch
-from screenshot_tool.ios_media_environment import source_revision
+from screenshot_tool.ios_media_environment import check_same, source_revision
+from screenshot_tool.live_types import LiveError
 from screenshot_tool.ios_simulator import SimulatorInventory
 
 
@@ -69,6 +70,29 @@ def test_a_failing_git_status_is_never_reported_clean(checkout: Path):
         return "abc123\n" if "rev-parse" in args else ""
 
     assert source_revision(checkout, command) == "abc123+unverified"
+
+
+def test_an_unverified_revision_never_matches_itself_on_resume():
+    """Two failed `git status` calls prove nothing about what changed in between."""
+    recorded = {"tool_revision": "abc123+unverified", "xcode": "26.2 (17C52)"}
+
+    with pytest.raises(LiveError, match="could not be verified"):
+        check_same(recorded, dict(recorded), "the capture environment")
+
+
+def test_fetching_or_pushing_does_not_change_the_dirty_hash(checkout: Path):
+    """The branch line's ahead/behind counts are not part of the source."""
+    status = "## feat/x...origin/feat/x [ahead {}]\n M tool.py\n"
+    calls = {"n": 1}
+
+    def command(args: list[str]) -> str:
+        if "status" in args:
+            return status.format(calls["n"])
+        return "abc123\n" if "rev-parse" in args else "diff\n"
+
+    first = source_revision(checkout, command)
+    calls["n"] = 2
+    assert source_revision(checkout, command) == first
 
 
 def test_a_latin1_change_does_not_stop_a_run(checkout: Path):

@@ -87,8 +87,9 @@ uv run --project <tool> screenshot-ios-media export --profile <profile.json> --r
 Per device: the simulator must be the run's exact UDID, have the profile prefix and, when the
 profile names them, the device type and runtime; it is locked exclusively for the run
 (`flock` in `SCREENSHOT_TOOL_SIMULATOR_LOCKS` or `~/.cache/screenshot-tool/simulator-locks`,
-released by the kernel even if the process is killed). Boot when shut down (only a simulator
-the run booted is shut down again), remember appearance, Dynamic Type size and system
+released by the kernel even if the process is killed; every run on a machine must use the same
+lock folder, since runs with different folders cannot see each other). Boot when shut down (only a
+simulator the run booted is shut down again, also by the next run when this one was killed), remember appearance, Dynamic Type size and system
 language/region, then set the profile's appearance and `content_size`. Per locale: set the
 simulator's system language and region to the store locale and reboot it when they change
 (the status bar's date and 12/24-hour clock follow the system locale, and only a full reboot

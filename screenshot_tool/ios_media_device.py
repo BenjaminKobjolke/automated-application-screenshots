@@ -80,9 +80,14 @@ class MediaDisplay:
         self._state_file = state_file
         self._saved: dict[str, object] = {}
         self._locale_changed = False
+        self._booted_by_killed_run = False
 
-    def prepare(self) -> None:
-        """Record the original settings, then apply appearance and Dynamic Type."""
+    def prepare(self, booted_here: bool = False) -> None:
+        """Record the original settings, then apply appearance and Dynamic Type.
+
+        ``booted_here`` is saved too: if this run is killed, the next one shuts the
+        simulator down again instead of leaving it running for good.
+        """
         control = self._control
         leftover = self._load_state()
         if leftover is not None:
@@ -90,11 +95,13 @@ class MediaDisplay:
                 "a killed run left this simulator changed; restoring its saved settings"
             )
             self._saved, self._locale_changed = leftover, True
+            self._booted_by_killed_run = bool(leftover.get("booted_by_run"))
         else:
             self._saved = {
                 "appearance": control.appearance(),
                 "content_size": control.content_size(),
                 "locale": control.system_locale(),
+                "booted_by_run": booted_here,
             }
             self._store_state()
         control.set_appearance(self._profile.appearance)
@@ -124,6 +131,7 @@ class MediaDisplay:
         re-raised only after the last step.
         """
         control = self._control
+        booted_here = booted_here or self._booted_by_killed_run
         if not self._saved:  # prepare never recorded anything, so nothing was changed
             steps: list[tuple[str, Callable[[], None]]] = (
                 [("shutdown", control.shutdown)] if booted_here else []
@@ -179,6 +187,7 @@ class MediaDisplay:
             "content_size": self._saved["content_size"],
             "languages": list(locale.languages),
             "region": locale.region,
+            "booted_by_run": bool(self._saved.get("booted_by_run")),
         }
         partial = self._state_file.with_suffix(".partial")
         partial.write_text(json.dumps(payload), encoding="utf-8")
@@ -194,6 +203,7 @@ class MediaDisplay:
                 "appearance": data["appearance"],
                 "content_size": data["content_size"],
                 "locale": locale,
+                "booted_by_run": data.get("booted_by_run") is True,
             }
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise SimulatorError(

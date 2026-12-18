@@ -59,8 +59,10 @@ def source_revision(directory: Path, command: Command = run_command) -> str:
         [*git, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]
     )
     untracked = sorted(name for name in listing.split("\0") if name)
-    # The status is hashed too, so a failed diff or listing still reads as dirty.
-    digest = hashlib.sha256(status.encode("utf-8", "surrogateescape"))
+    # The status is hashed too, so a failed diff or listing still reads as dirty; not its
+    # branch line, whose ahead/behind counts change on a fetch or push.
+    changes = "\n".join(line for line in status.splitlines() if not line.startswith("## "))
+    digest = hashlib.sha256(changes.encode("utf-8", "surrogateescape"))
     digest.update(diff.encode("utf-8", "surrogateescape"))
     top = Path(command([*git, "rev-parse", "--show-toplevel"]).strip() or directory)
     for name in untracked:
@@ -111,7 +113,21 @@ def device_facts(device: SimulatorDevice, run: SimctlRun) -> dict[str, str]:
 
 
 def check_same(recorded: Mapping[str, object], current: Mapping[str, object], what: str) -> None:
-    """Refuse when anything material differs, naming the changed keys."""
+    """Refuse when anything material differs, naming the changed keys.
+
+    A revision that could not be verified (``+unverified``) proves nothing, even when it
+    equals the recorded one.
+    """
+    unverified = sorted(
+        key
+        for key in set(recorded) | set(current)
+        if any(str(v).endswith("+unverified") for v in (recorded.get(key), current.get(key)))
+    )
+    if unverified:
+        raise LiveError(
+            f"{what} could not be verified ({', '.join(unverified)}: git status failed); "
+            "start a new run"
+        )
     changed = sorted(
         key for key in set(recorded) | set(current) if recorded.get(key) != current.get(key)
     )

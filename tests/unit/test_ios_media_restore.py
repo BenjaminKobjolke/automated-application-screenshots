@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 
 import pytest
-from fake_simctl import PRO_UDID
+from fake_simctl import PRO_UDID, device
+from test_ios_media_ownership import _with_devices
 from ios_media_helpers import Harness
 
 ORIGINAL = {"AppleLanguages": ["en-DE", "de-DE"], "AppleLocale": "en_DE"}
@@ -73,6 +74,39 @@ def test_settings_left_by_a_killed_run_are_restored_by_the_next_run(tmp_path: Pa
 
     assert harness.simctl.global_defaults == {"AppleLanguages": ["fr-FR"], "AppleLocale": "fr_FR"}
     assert not state.exists()
+
+
+def test_a_simulator_a_killed_run_booted_is_shut_down_by_the_next_run(tmp_path: Path):
+    """The killed run's boot is remembered, so the simulator is not left running for good."""
+    harness = Harness(tmp_path)
+    _with_devices(harness, device(PRO_UDID, "Media Pro", "Booted"))  # left running by it
+    state = _state_file(tmp_path)
+    state.parent.mkdir(parents=True)
+    saved = {"appearance": "light", "content_size": "large", "languages": ["en-DE", "de-DE"]}
+    state.write_text(json.dumps({**saved, "region": "en_DE", "booted_by_run": True}))
+
+    harness.batch().capture(harness.out)
+
+    assert harness.simctl.calls[-1][:2] == ["shutdown", PRO_UDID]  # ends shut down
+    assert harness.simctl.global_defaults == ORIGINAL
+    assert not state.exists()
+
+
+def test_the_state_file_records_whether_the_run_booted_the_simulator(tmp_path: Path):
+    harness = Harness(tmp_path)
+    written = []
+    real = Path.write_text
+
+    def spy(self: Path, data: str, *args, **kwargs):
+        if self.name.endswith(".display.partial"):
+            written.append(json.loads(data))
+        return real(self, data, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "write_text", spy)
+        harness.batch().capture(harness.out)
+
+    assert written and written[0]["booted_by_run"] is True
 
 
 def test_keys_that_were_absent_are_deleted_again(tmp_path: Path):
