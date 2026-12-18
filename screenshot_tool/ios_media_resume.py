@@ -106,9 +106,18 @@ def remove_temporaries(directory: Path) -> None:
                 path.unlink()
 
 
-def failure(where: str, error: BaseException, directory: Path) -> str:
-    """A failure line without machine paths (run directory and home are shortened)."""
-    text = str(error).replace(str(directory), "<run>").replace(str(Path.home()), "~")
+def failure(
+    where: str, error: BaseException, directory: Path, profile: MediaProfile | None = None
+) -> str:
+    """A failure line without machine paths (run, app bundle, profile folder and home)."""
+    text = str(error)
+    replacements = [(directory, "<run>")]
+    if profile is not None:
+        replacements += [(profile.app_bundle, "<app>"), (profile.source.parent, "<profile>")]
+    replacements.append((Path.home(), "~"))
+    for path, label in replacements:
+        text = text.replace(str(path), label)
+        text = text.replace(str(path.resolve()), label)
     return f"{where}: {text}"
 
 

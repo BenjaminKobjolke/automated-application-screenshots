@@ -13,6 +13,7 @@ App Store app-preview size or length rule is checked here.
 from __future__ import annotations
 
 import json
+import os
 import selectors
 import shutil
 import signal
@@ -143,10 +144,11 @@ class SimulatorRecording:
         try:
             _out, err = process.communicate(timeout=_STOP_TIMEOUT_S)
         except subprocess.TimeoutExpired as error:
-            process.kill()
-            raise VideoError("simctl did not finish the recording") from error
-        finally:
+            _kill(process)
             self._process = None
+            raise VideoError("simctl did not finish the recording") from error
+        # Cleared only once finished: an interrupt above leaves abort() able to end it.
+        self._process = None
         if process.returncode or not self._raw.is_file() or not self._raw.stat().st_size:
             raise VideoError(f"recording failed ({process.returncode}): {err.strip()[-300:]}")
         return round(elapsed, 3)
@@ -160,7 +162,7 @@ class SimulatorRecording:
         try:
             process.communicate(timeout=_STOP_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            process.kill()
+            _kill(process)
 
     def _require(self) -> subprocess.Popen[str]:
         if self._process is None:
@@ -168,19 +170,31 @@ class SimulatorRecording:
         return self._process
 
 
+def _kill(process: subprocess.Popen[str]) -> None:
+    process.kill()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def _wait_for_line(process: subprocess.Popen[str], text: str, timeout: float) -> bool:
+    """Wait for ``text`` on stderr, reading the raw descriptor (no hidden buffering)."""
     if process.stderr is None:
         return False
+    descriptor = process.stderr.fileno()
+    seen = b""
     deadline = time.monotonic() + timeout
     with selectors.DefaultSelector() as selector:
-        selector.register(process.stderr, selectors.EVENT_READ)
+        selector.register(descriptor, selectors.EVENT_READ)
         while time.monotonic() < deadline:
             if not selector.select(max(0.0, deadline - time.monotonic())):
                 return False
-            line = process.stderr.readline()
-            if not line:
+            chunk = os.read(descriptor, 4096)
+            if not chunk:
                 return False
-            if text in line:
+            seen = (seen + chunk)[-4096:]
+            if text.encode("utf-8") in seen:
                 return True
     return False
 
@@ -193,7 +207,7 @@ def normalize_preview(raw: Path, wall_seconds: float, output: Path) -> VideoFact
         f"[0:v]tpad=stop_mode=clone:stop_duration={pad:.3f},fps={PREVIEW_FPS},"
         "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]"
     )
-    ffmpeg.run(
+    _encode(
         [
             "-i",
             str(raw),
@@ -239,6 +253,13 @@ def normalize_preview(raw: Path, wall_seconds: float, output: Path) -> VideoFact
     return preview
 
 
+def _encode(args: list[str]) -> None:
+    try:
+        ffmpeg.run(args)
+    except RuntimeError as error:
+        raise VideoError(str(error)) from error
+
+
 def web_variants(preview: Path, facts: VideoFacts, folder: Path) -> dict[str, VideoFacts]:
     """Smaller web encodes of the preview; presets wider than it are skipped (no upscaling)."""
     written = {}
@@ -246,6 +267,9 @@ def web_variants(preview: Path, facts: VideoFacts, folder: Path) -> dict[str, Vi
         if settings["width"] >= facts.width:
             continue
         target = folder / f"{name}.mp4"
-        transcode_mp4(preview, dict(settings), target)
+        try:
+            transcode_mp4(preview, dict(settings), target)
+        except RuntimeError as error:
+            raise VideoError(f"{name}: {error}") from error
         written[name] = probe(target)
     return written

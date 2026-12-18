@@ -139,7 +139,7 @@ class MediaBatch:
         return resolved
 
     def _fail(self, directory: Path, record: RunRecord, where: str, error: Exception) -> None:
-        record.failures.append(failure(where, error, directory))
+        record.failures.append(failure(where, error, directory, self._profile))
         save_run(directory, record)
         AppLogger.error(record.failures[-1])
 

@@ -31,10 +31,18 @@ def dedicated_device(
 
 
 def prepare_display(control: SimulatorDeviceControl, profile: MediaProfile) -> str:
-    """Set appearance and status bar; return the appearance to restore."""
+    """Set appearance and status bar; return the appearance to restore.
+
+    If a step fails, the appearance is put back before the error is raised (the caller
+    has no previous value to restore yet).
+    """
     previous = control.appearance()
-    control.set_appearance(profile.appearance)
-    control.override_status_bar(profile.status_bar_time)
+    try:
+        control.set_appearance(profile.appearance)
+        control.override_status_bar(profile.status_bar_time)
+    except SimulatorError:
+        restore_simulator(control, previous, booted_here=False)
+        raise
     return previous
 
 

@@ -11,6 +11,7 @@ Nothing is uploaded; a video is a local candidate for review.
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,7 +25,13 @@ from .ios_media_device import dedicated_device, prepare_display, restore_simulat
 from .ios_media_profile import MediaLocale, MediaProfile
 from .ios_media_resume import profile_sha256
 from .ios_media_run import file_sha256, new_run_id, utc_now
-from .ios_media_video import SimulatorRecording, normalize_preview, probe, web_variants
+from .ios_media_video import (
+    SimulatorRecording,
+    VideoError,
+    normalize_preview,
+    probe,
+    web_variants,
+)
 from .ios_simulator import SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_types import LiveError
@@ -68,6 +75,8 @@ class Walkthrough:
         locale = _locale(self._profile, store_locale)
         if dwell <= 0:
             raise LiveError("dwell must be a positive number of seconds")
+        if shutil.which("ffprobe") is None:
+            raise VideoError("ffprobe is not on PATH; install ffmpeg before recording")
         try:
             app_build = read_app_bundle(self._profile.app_bundle).identity
         except AppBundleError as error:

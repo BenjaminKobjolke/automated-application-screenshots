@@ -7,6 +7,7 @@ import pytest
 from fake_simctl import PRO_UDID, RUNTIME, FakeSimctl, device
 from ios_media_helpers import Harness, profile_data
 
+from screenshot_tool.ios_media_resume import failure
 from screenshot_tool.ios_media_run import load_run, save_run
 from screenshot_tool.ios_media_validate import validate_run
 from screenshot_tool.live_types import LiveError
@@ -141,3 +142,38 @@ def test_validation_refuses_duplicate_images_and_mixed_simulators(tmp_path: Path
 
 def test_fake_simctl_default_is_a_dedicated_media_device():
     assert FakeSimctl().devices[RUNTIME][0]["name"].startswith("Media ")
+
+
+def test_resume_refuses_a_rebuild_that_changed_only_dart_code(tmp_path: Path):
+    harness = Harness(tmp_path)
+    kernel = (
+        harness.profile().app_bundle / "Frameworks/App.framework/flutter_assets/kernel_blob.bin"
+    )
+    kernel.parent.mkdir(parents=True)
+    kernel.write_bytes(b"dart v1")
+    harness.hidden = {"Heute"}
+    first = harness.batch().capture(harness.out)
+    kernel.write_bytes(b"dart v2")  # Flutter debug rebuild: Runner stub unchanged
+
+    with pytest.raises(LiveError, match="app was rebuilt"):
+        harness.batch().capture(harness.out, resume_run_id=first.record.run_id)
+
+
+def test_failed_status_bar_override_puts_the_appearance_back(tmp_path: Path):
+    harness = Harness(tmp_path)
+    harness.simctl.handlers["status_bar"] = lambda _call: (1, "", "status bar unavailable")
+
+    result = harness.batch().capture(harness.out)
+
+    assert "status bar" in result.record.failures[0]
+    assert harness.calls("ui")[-1] == ["ui", PRO_UDID, "appearance", "dark"]
+
+
+def test_failure_lines_shorten_app_and_profile_paths_outside_home(tmp_path: Path):
+    harness = Harness(tmp_path)
+    profile = harness.profile()
+    error = RuntimeError(f"install failed: NSFilePath={profile.app_bundle} ({profile.source})")
+
+    line = failure("x", error, tmp_path / "run", profile)
+
+    assert str(tmp_path) not in line and "<app>" in line and "<profile>" in line

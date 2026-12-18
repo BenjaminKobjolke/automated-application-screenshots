@@ -128,7 +128,7 @@ def load_profile(
         app_settings=_object(app, "app_settings", required=False),
         connect_timeout=_positive(app.get("connect_timeout", 240), "app.connect_timeout"),
         version=_version(data.get("version")),
-        dedicated_simulator_prefix=_text(data, "dedicated_simulator_prefix"),
+        dedicated_simulator_prefix=_prefix(data.get("dedicated_simulator_prefix")),
         port=_port(data.get("port")),
         status_bar_time=str(data.get("status_bar_time", "9:41")),
         appearance=_appearance(data.get("appearance", "light")),
@@ -248,6 +248,22 @@ def _positive(value: Any, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
         raise ProfileError(f"{name} must be a positive number of seconds")
     return float(value)
+
+
+# Names Xcode gives its default simulators; a prefix matching them could select a
+# developer's everyday simulator, whose app data a batch would delete.
+_DEFAULT_NAME_STARTS = ("iPhone", "iPad", "Apple")
+
+
+def _prefix(value: Any) -> str:
+    if not isinstance(value, str) or len(value.strip()) < 4:
+        raise ProfileError("dedicated_simulator_prefix must name media simulators (4+ characters)")
+    if any(start.startswith(value) or value.startswith(start) for start in _DEFAULT_NAME_STARTS):
+        raise ProfileError(
+            "dedicated_simulator_prefix must not match default simulator names "
+            "(iPhone…, iPad…); use a name only media simulators carry"
+        )
+    return value
 
 
 def _version(value: Any) -> str:

@@ -79,6 +79,16 @@ def test_recording_starts_on_the_announcement_and_stops_with_sigint(tmp_path: Pa
     assert raw.read_bytes() == b"mov"
 
 
+def test_start_line_after_another_line_in_the_same_write_is_seen(tmp_path: Path):
+    chatty = FAKE_RECORDER.replace(
+        'print("Recording started", file=sys.stderr, flush=True)',
+        'sys.stderr.write("Warning: something\\nRecording started\\n"); sys.stderr.flush()',
+    )
+    recording = SimulatorRecording("UDID", tmp_path / "raw.mov", _recorder(tmp_path, chatty))
+    recording.start()
+    recording.stop()
+
+
 def test_recording_that_never_starts_is_stopped_and_reported(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(ios_media_video, "_START_TIMEOUT_S", 0.5)
     silent = FAKE_RECORDER.replace('print("Recording started", file=sys.stderr, flush=True)', "")
