@@ -6,6 +6,7 @@ import pytest
 
 from screenshot_tool.config import load_config
 from screenshot_tool.live_config import LiveTarget, automation_host, device_id
+from screenshot_tool.live_settings_data import settings_from_data, settings_to_data
 
 
 def _load(tmp_path, live):
@@ -57,3 +58,31 @@ def test_device_id_is_the_simulator_udid():
     assert device_id(LiveTarget.IOS_SIMULATOR, udid) == udid
     with pytest.raises(ValueError, match="UDID is required for ios_simulator"):
         device_id(LiveTarget.IOS_SIMULATOR)
+
+
+def test_detached_sessions_keep_the_simulator_selector(tmp_path):
+    settings = _load(
+        tmp_path,
+        {"target": "ios_simulator", "port": 8767, "simulator": "GoRabbits Media iPhone 17 Pro"},
+    )
+    assert settings is not None
+
+    restored = settings_from_data(json.dumps(settings_to_data(settings)))
+
+    assert restored == settings
+
+
+def test_detached_data_from_an_older_tool_has_no_simulator():
+    data = {
+        "target": "android_emulator",
+        "port": 8766,
+        "avd": "Pixel",
+        "devices": {},
+        "headless": False,
+        "flutter": ["flutter"],
+        "run_args": [],
+        "project_dir": ".",
+        "app_settings": {},
+        "start_timeout": 900,
+    }
+    assert settings_from_data(json.dumps(data)).simulator is None

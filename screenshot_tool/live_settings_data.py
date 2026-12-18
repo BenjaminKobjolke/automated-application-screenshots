@@ -22,6 +22,7 @@ def settings_to_data(settings: LiveSettings) -> dict[str, object]:
         "project_dir": str(settings.project_dir),
         "app_settings": settings.app_settings,
         "start_timeout": settings.start_timeout,
+        "simulator": settings.simulator,
     }
 
 
@@ -42,4 +43,5 @@ def settings_from_data(value: str) -> LiveSettings:
         project_dir=Path(data["project_dir"]),
         app_settings=data["app_settings"],
         start_timeout=data["start_timeout"],
+        simulator=data.get("simulator"),
     )
