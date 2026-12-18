@@ -9,6 +9,8 @@ home screen or a stale frame fails the scene instead of passing as a screenshot.
 
 from __future__ import annotations
 
+import os
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -172,16 +174,21 @@ def capture_native_scene(
     )
     if frame.png is None:
         raise LiveError(f"app returned no frame for scene {scene!r}")
-    path = device.screenshot(target)
-    agreement = compare_frames(path, frame.png)
-    if not agreement.matches:
-        path.unlink(missing_ok=True)
-        raise LiveError(
-            f"native capture of {scene!r} does not show the app frame "
-            f"(mean difference {agreement.mean_difference}); a system sheet, alert or "
-            "another app is probably in front"
-        )
-    return SceneCapture(path, agreement, matched)
+    # Checked in a sibling first: a rejected capture must not replace an earlier good one.
+    checking = target.with_name(f".{target.stem}.{uuid.uuid4().hex}.checking.png")
+    try:
+        device.screenshot(checking)
+        agreement = compare_frames(checking, frame.png)
+        if not agreement.matches:
+            raise LiveError(
+                f"native capture of {scene!r} does not show the app frame "
+                f"(mean difference {agreement.mean_difference}); a system sheet, alert or "
+                "another app is probably in front"
+            )
+        os.replace(checking, target)
+    finally:
+        checking.unlink(missing_ok=True)
+    return SceneCapture(target, agreement, matched)
 
 
 def _check_text(link: LiveAppLink, scene: str, expected: Sequence[str]) -> tuple[str, ...]:

@@ -120,3 +120,14 @@ def _live_settings(tmp_path: Path) -> LiveSettings:
         simulator="Media Pro",
         app_settings={"keep_session": "true"},
     )
+
+
+def test_rejected_capture_keeps_the_previous_good_file(started, tmp_path: Path):
+    _fake, app, session = started
+    target = tmp_path / "home.png"
+    target.write_bytes(b"previous good capture")
+    app.frame_color = (250, 250, 250)
+    with pytest.raises(LiveError, match="does not show the app frame"):
+        session.capture(SceneRequest("home", "home"), target)
+    assert target.read_bytes() == b"previous good capture"
+    assert [p.name for p in tmp_path.iterdir()] == ["home.png"]
