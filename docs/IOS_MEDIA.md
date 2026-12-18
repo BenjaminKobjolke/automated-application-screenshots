@@ -116,13 +116,19 @@ locales and devices still run. A device set-up failure is recorded and the next 
 Appearance, Dynamic Type size and the system language/region are restored (with a reboot when
 the run did not boot the simulator itself), and the status bar is cleared (simctl cannot read
 overrides back; the simulator is dedicated, so nobody else's overrides are lost). Each restore
-step runs even if an earlier one fails, also on Ctrl-C.
+step runs even if an earlier one fails or is interrupted (Ctrl-C, the deadline); the
+interruption is re-raised after the last step. Restore first boots the device if a failed
+reboot left it shut down; keys that were absent before are deleted again. The original
+settings are also saved next to the simulator's lock (`<udid>.display.json`) before anything
+changes: a run killed outright leaves that file, and the next run on that simulator restores
+from it instead of mistaking the media settings for the original ones.
 
 ## Runs, resume and validation
 
 `<out>/runs/<run-id>/run.json` (written atomically after every scene) holds one receipt per
 shot: file, sha256, size, frame agreement, matched text, simulator and runtime. The run (schema 3) also records the capture environment (tool and profile
-source revisions, Xcode version and build, fixture revision, app settings, appearance, Dynamic
+source revisions (`<commit>` or `<commit>+dirty-<hash>`, the hash covering the uncommitted
+diff and untracked files, so further edits refuse a resume), Xcode version and build, fixture revision, app settings, appearance, Dynamic
 Type size, status bar and date) and each slot's simulator (name, device type, runtime and
 runtime build); `--resume` refuses any change to them. The run is
 bound to the profile file (sha256), the app build (version, build number and a hash of every bundle file except the code
@@ -202,8 +208,12 @@ frames, `frame-poster.png` (suggested poster at `poster_seconds`, default 5 s) a
 Checked locally (Apple's App Preview specifications, read 2026-12-18): 886×1920 for iPhones
 with Dynamic Island, 1200×1600 for 13-inch iPads; 15–30 s; ≤ 500 MB; H.264 High Profile ≤ 4.0
 at 10–12 Mbps (encoded at 11 Mbps CBR); constant ≤ 30 fps; stereo AAC 256 kbps at 44.1/48 kHz;
-.mov/.m4v/.mp4. The recording is cover-scaled and centre-cropped by a few pixels, never
-upscaled; a real interaction shorter than 15 s is refused, never padded. Previews are optional
+.mov/.m4v/.mp4. The recording is cover-scaled and centre-cropped by at most 2 % (more is
+refused: wrong device class), never upscaled; a real interaction shorter than 15 s is refused,
+never padded, and so is a raw recording whose frames end earlier than the script's closing
+wait explains (lost frames). One video and one audio track. An error the app logged before
+recording starts fails the preview (it would be visible throughout). Only H.264 is produced;
+ProRes 422 HQ, which Apple also accepts, is neither written nor validated. Previews are optional
 for submission; Apple's acceptance stays unverified because nothing is uploaded.
 
 ## Live iteration
@@ -224,6 +234,8 @@ rewrite the app's `ios/Flutter/Generated.xcconfig` (target and `DART_DEFINES`); 
 | "is in use by pid N" | Another run holds the simulator; wait for it. A killed run's lock is released automatically. |
 | "the capture environment changed" on resume | Xcode, the runtime, a revision, a setting or the date changed: start a new run. |
 | "exceeded its N-minute deadline" | Everything was restored; find the stuck step, or raise `--deadline-minutes`. |
+| "a killed run left this simulator changed" (warning) | Nothing to do: the saved original settings are restored at the end of this run. |
+| "unreadable saved simulator settings" | Check the simulator's language, region and display by hand, then delete the named file in the lock folder. |
 | "the app reported errors" | A Flutter error during the shot; see the summary and the app's diagnostics log. |
 | "the app was rebuilt since this run started" | Start a new run; captures of two builds never mix. |
 | "is not dedicated to media" | Create a simulator whose name has the profile prefix (`xcrun simctl create "<prefix>…" <device type>`). |
