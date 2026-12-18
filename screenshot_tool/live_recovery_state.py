@@ -10,6 +10,7 @@ from screenshot_tool.live_ownership import LiveOwner
 from screenshot_tool.live_recovery_types import (
     RecoveryRequest,
     RestorationProgress,
+    ShutdownFailure,
     recovery_request_digest,
 )
 from screenshot_tool.process_tree import ProcessIdentity
@@ -55,6 +56,8 @@ class RecoveryRecord:
     serial: str | None = None
     recovery_serial: str | None = None
     completion_receipt: bool = False
+    restoration_flushed: bool = False
+    shutdown_failure: ShutdownFailure | None = None
 
     @property
     def avd(self) -> str:

@@ -13,7 +13,7 @@ from screenshot_tool.live_control import SessionFile
 from screenshot_tool.live_ownership import OWNER_ENV, LiveOwner
 from screenshot_tool.live_recovery_state import RecoveryBinding
 from screenshot_tool.live_recovery_store import RecoveryStore
-from screenshot_tool.live_recovery_types import RecoveryRequest
+from screenshot_tool.live_recovery_types import ObligationStatus, RecoveryRequest
 
 
 @pytest.fixture
@@ -55,6 +55,52 @@ def test_stop_owned_restores_error_reservation_and_repeated_call_returns_noop(
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
     assert json.loads(repeated.stdout)["action"] == "noop"
     assert json.loads(repeated.stdout)["reason"] == "already_recovered"
+
+
+def test_stop_owned_waits_through_fake_offline_shutdown(tmp_path, monkeypatch, request_fixture):
+    state = install_fake_android(tmp_path, monkeypatch, request_fixture)
+    folder, reservations = owned_error_session(tmp_path, monkeypatch)
+    seed_avd_state(state, AVD, packages=["com.example.validation"])
+    request = request_file(tmp_path, package="com.example.validation")
+    monkeypatch.setenv("FAKE_ANDROID_KILL_OFFLINE_SECONDS", "1")
+
+    stopped = stop_owned(folder, request=request)
+
+    assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+    assert json.loads(stopped.stdout)["reason"] == "owned_resources_cleaned"
+    assert reservations.held_avd(AVD) is None
+    calls = (state / "calls.log").read_text(encoding="utf-8")
+    assert "kill emulator-" in calls
+    assert not list((state / "running").glob("*"))
+
+
+def test_flushed_retry_releases_without_a_second_emulator_launch(
+    tmp_path, monkeypatch, request_fixture
+):
+    state = install_fake_android(tmp_path, monkeypatch, request_fixture)
+    folder, reservations = owned_error_session(tmp_path, monkeypatch)
+    request_path = request_file(tmp_path, package="com.example.validation")
+    request = RecoveryRequest.from_json(request_path.read_bytes())
+    binding = RecoveryBinding(LiveOwner(OWNER), "recovery-generation-a", folder, request)
+    recovery = RecoveryStore(folder)
+    started = recovery.begin(binding).record
+    assert started is not None
+    progress = started.progress.model_copy(
+        update={
+            "uninstall_package": ObligationStatus.DONE,
+            "rotation": ObligationStatus.DONE,
+            "network_enabled": ObligationStatus.DONE,
+        }
+    )
+    assert recovery.save_progress(binding, progress, restoration_flushed=True).record is not None
+
+    result = stop_owned(folder)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["reason"] == "owned_resources_cleaned"
+    assert reservations.held_avd(AVD) is None
+    calls = (state / "calls.log").read_text(encoding="utf-8")
+    assert "start " not in calls
 
 
 def test_stop_owned_accepts_explicit_all_null_request_without_booting(tmp_path, monkeypatch, request_fixture):

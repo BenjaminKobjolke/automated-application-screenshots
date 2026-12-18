@@ -29,6 +29,7 @@ from screenshot_tool.live_recovery_types import (
     RecoveryAction,
     RecoveryReason,
     RestorationProgress,
+    ShutdownFailure,
 )
 from screenshot_tool.live_reservations import AvdReservation, ReservationStore
 from screenshot_tool.live_types import LiveError
@@ -82,12 +83,18 @@ def run_attempt(attempt: RecoveryAttempt) -> RecoveryResult:
                 request.restoration.network_enabled,
             )
         )
-        device_access = _device_access(attempt, adb, no_obligations)
+        complete = is_complete(progress)
+        may_skip_boot = no_obligations or (complete and attempt.record.restoration_flushed)
+        device_access = _device_access(attempt, adb, no_obligations or may_skip_boot)
         attempt_started = time.monotonic()
-        device = device_access.open(boot_if_missing=not no_obligations)
-        if not no_obligations:
-            assert device is not None
+        device = device_access.open(boot_if_missing=not may_skip_boot)
+        # Restoration is idempotent: an opened device is rechecked and synced even when
+        # saved progress is complete, which is how an unflushed legacy sidecar gets flushed.
+        if not no_obligations and device is not None:
             progress = _restore(attempt, adb, device, attempt_started)
+            attempt.recovery_store.save_progress(
+                attempt.binding, progress, restoration_flushed=True
+            )
     except Exception as error:
         return _attempt_failed(attempt, error, device, progress)
     return _finish_attempt(attempt, device, progress)
@@ -163,7 +170,9 @@ def _attempt_failed(
             complete=is_complete(progress),
         )
     reason = failure_reason(error)
-    if device is not None and stop_recovered_device(device, attempt.current, attempt.stopper) is not None:
+    shutdown = stop_recovered_device(device, attempt.current, attempt.stopper) if device is not None else None
+    if shutdown is not None:
+        _persist_shutdown_failure(attempt, shutdown)
         reason = RecoveryReason.SHUTDOWN_UNCONFIRMED
     latest = attempt.recovery_store.read()
     progress = latest.record.progress if latest.record is not None else progress
@@ -173,9 +182,25 @@ def _attempt_failed(
 def _finish_attempt(
     attempt: RecoveryAttempt, device: RecoveredDevice | None, progress: RestorationProgress
 ) -> RecoveryResult:
-    if device is not None and stop_recovered_device(device, attempt.current, attempt.stopper) is not None:
+    shutdown = stop_recovered_device(device, attempt.current, attempt.stopper) if device is not None else None
+    if shutdown is not None:
+        _persist_shutdown_failure(attempt, shutdown)
         return _failed(attempt, RecoveryReason.SHUTDOWN_UNCONFIRMED, progress)
     receipt = attempt.recovery_store.mark_complete(attempt.binding)
     if receipt.status is not RecoveryReadStatus.MATCH or receipt.record is None:
         return _failed(attempt, RecoveryReason.OWNERSHIP_UNVERIFIABLE, progress)
     return finish_receipt(attempt.store, attempt.recovery_store, attempt.binding, receipt.record.progress)
+
+
+def _persist_shutdown_failure(attempt: RecoveryAttempt, reason: str) -> None:
+    try:
+        failure = ShutdownFailure(reason)
+    except ValueError:
+        failure = ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+    latest = attempt.recovery_store.read()
+    progress = latest.record.progress if latest.record is not None else attempt.record.progress
+    attempt.recovery_store.save_progress(
+        attempt.binding,
+        progress,
+        shutdown_failure=failure,
+    )

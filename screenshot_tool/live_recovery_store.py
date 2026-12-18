@@ -23,6 +23,7 @@ from screenshot_tool.live_recovery_types import (
     RECOVERY_LOCK_SECONDS,
     ObligationStatus,
     RestorationProgress,
+    ShutdownFailure,
 )
 from screenshot_tool.process_tree import ProcessIdentity
 
@@ -69,6 +70,8 @@ class RecoveryStore:
         recovery_emulator: ProcessIdentity | None = None,
         serial: str | None = None,
         recovery_serial: str | None = None,
+        restoration_flushed: bool | None = None,
+        shutdown_failure: ShutdownFailure | None = None,
     ) -> RecoveryRead:
         """Atomically record truthful progress and the exact launched resources."""
         with file_lock(self.lock_path, timeout=RECOVERY_LOCK_SECONDS):
@@ -80,6 +83,14 @@ class RecoveryStore:
             if current.record.completion_receipt:
                 return RecoveryRead(RecoveryReadStatus.MISMATCH, current.record)
             if not _progress_is_safe(current.record, progress):
+                return RecoveryRead(RecoveryReadStatus.MISMATCH, current.record)
+            flushed = current.record.restoration_flushed if restoration_flushed is None else restoration_flushed
+            if current.record.restoration_flushed and not flushed:
+                return RecoveryRead(RecoveryReadStatus.MISMATCH, current.record)
+            if flushed and any(
+                status is ObligationStatus.PENDING
+                for status in progress.model_dump().values()
+            ):
                 return RecoveryRead(RecoveryReadStatus.MISMATCH, current.record)
             record = RecoveryRecord(
                 owner=current.record.owner,
@@ -102,6 +113,8 @@ class RecoveryStore:
                     else current.record.recovery_serial
                 ),
                 completion_receipt=current.record.completion_receipt,
+                restoration_flushed=flushed,
+                shutdown_failure=(shutdown_failure if shutdown_failure is not None else current.record.shutdown_failure),
             )
             self._write_atomic(record)
             return RecoveryRead(RecoveryReadStatus.MATCH, record)
@@ -134,6 +147,8 @@ class RecoveryStore:
                 serial=current.record.serial,
                 recovery_serial=current.record.recovery_serial,
                 completion_receipt=True,
+                restoration_flushed=current.record.restoration_flushed,
+                shutdown_failure=current.record.shutdown_failure,
             )
             self._write_atomic(record)
             return RecoveryRead(RecoveryReadStatus.MATCH, record)

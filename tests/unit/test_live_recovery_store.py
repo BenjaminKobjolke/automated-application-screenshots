@@ -13,7 +13,7 @@ from screenshot_tool.live_recovery_store import (
     RecoveryReadStatus,
     RecoveryStore,
 )
-from screenshot_tool.live_recovery_types import ObligationStatus
+from screenshot_tool.live_recovery_types import ObligationStatus, ShutdownFailure
 from screenshot_tool.process_tree import ProcessIdentity
 
 
@@ -100,8 +100,60 @@ def test_sidecar_contains_only_recovery_contract_and_resource_evidence(tmp_path:
         "serial",
         "recovery_serial",
         "completion_receipt",
+        "restoration_flushed",
+        "shutdown_failure",
     }
     assert "secret" not in json.dumps(data).lower()
+
+
+def test_legacy_sidecar_defaults_new_shutdown_fields_and_current_sidecar_round_trips(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "session"
+    folder.mkdir()
+    binding = recovery_binding(folder)
+    store = RecoveryStore(folder)
+    store.begin(binding)
+    sidecar = folder / "live-recovery.json"
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    payload.pop("restoration_flushed")
+    payload.pop("shutdown_failure")
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+
+    legacy = store.read()
+
+    assert legacy.record is not None
+    assert legacy.record.restoration_flushed is False
+    assert legacy.record.shutdown_failure is None
+    completed_progress = legacy.record.progress.model_copy(
+        update={"uninstall_package": ObligationStatus.DONE}
+    )
+    saved = store.save_progress(
+        binding,
+        completed_progress,
+        restoration_flushed=True,
+        shutdown_failure=ShutdownFailure.DEVICE_OFFLINE,
+    )
+    assert saved.record is not None
+    assert saved.record.restoration_flushed is True
+    assert saved.record.shutdown_failure is ShutdownFailure.DEVICE_OFFLINE
+    assert store.read().record == saved.record
+    assert store.save_progress(
+        binding, completed_progress, restoration_flushed=False
+    ).status is RecoveryReadStatus.MISMATCH
+
+
+def test_sidecar_rejects_unknown_shutdown_failure(tmp_path: Path) -> None:
+    folder = tmp_path / "session"
+    folder.mkdir()
+    store = RecoveryStore(folder)
+    store.begin(recovery_binding(folder))
+    sidecar = folder / "live-recovery.json"
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    payload["shutdown_failure"] = "private-device-error"
+    sidecar.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert store.read().status is RecoveryReadStatus.CORRUPT
 
 
 def test_recovery_launch_identity_is_persisted_without_replacing_original(tmp_path: Path) -> None:

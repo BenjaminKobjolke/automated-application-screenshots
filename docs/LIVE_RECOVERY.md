@@ -111,7 +111,13 @@ Recovery applies only the obligations in the immutable request:
 - Restores both saved rotation settings, deleting and verifying keys whose saved value is `"null"`.
 - Restores network state through Android airplane-mode controls and reads the resulting state back.
 - Persists each obligation as `done` only after its postcondition is confirmed; unrequested obligations are `not_requested`.
-- Flushes device data, confirms shutdown of the proven owned resources, writes a completion receipt, removes only matching live-session and owner metadata, and releases the exact reservation last.
+- Flushes device data and records `restoration_flushed` only after the device sync succeeds. It then confirms shutdown of the proven owned resources, writes a completion receipt, removes only matching live-session and owner metadata, and releases the exact reservation last.
+
+During shutdown, ADB's transient `offline` state is waited out for up to 15 seconds. If the device remains listed, a process-tree kill is allowed only after the saved process identity, AVD and port still match. The serial must then disappear from a fully readable ADB inventory within 10 seconds. Recovery also stops qemu children proven to have been launched by its recorded emulator process. Offline inventory is not treated as proof that the serial is gone.
+
+The version-1 recovery sidecar accepts the original fields and two additional fields: `restoration_flushed` (false for older sidecars) and `shutdown_failure` (a sanitized stopper reason or `null`). The reason vocabulary is `process_identity_unreadable`, `server_kill_failed`, `server_kill_unconfirmed`, `emulator_kill_failed`, `emulator_kill_unconfirmed`, `serial_process_unconfirmed`, `emulator_shutdown_unconfirmed`, `device_offline`, `device_inventory_unreadable`, and `avd_identity_unconfirmed`.
+
+A retry with all requested work complete and `restoration_flushed=true` checks and resumes shutdown and release without booting. A complete but unflushed legacy sidecar boots once to recheck and flush the saved restoration before shutdown.
 
 The attempt budget is 300 seconds, including a 30-second shutdown reserve. Cold boot is limited to 180 seconds, each ADB call to 30 seconds or the remaining usable budget, and recovery-lock acquisition to 5 seconds. Waits are bounded; recovery does not use a timeout-based release or host-wide ADB restart.
 
