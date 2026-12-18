@@ -11,11 +11,14 @@ from .demo_protocol import DemoEvent
 from .demo_server import DemoServer, ScreenInfo
 from .emulator_claim import EmulatorClaim
 from .flutter_daemon import FlutterDaemon
+from .ios_simulator import SimulatorInventory
+from .ios_simulator_device import SimulatorDeviceControl
 from .live_app_link import LiveAppLink
 from .live_config import LiveSettings, LiveTarget, device_id
 from .live_gesture import GestureRequest, build_gesture_payload
 from .live_input import InputKind, InputRequest, build_input_payload
 from .live_session_capture import capture_session_shot
+from .live_session_ios import open_simulator
 from .live_session_workflows import (
     prepare_device,
     reattach_session,
@@ -54,6 +57,7 @@ class LiveSession:
         emulator: AndroidEmulator | None = None,
         log_dir: Path | None = None,
         claim: EmulatorClaim | None = None,
+        simulators: SimulatorInventory | None = None,
     ) -> None:
         self.settings = settings
         self.server = server if server is not None else DemoServer(port=settings.port)
@@ -65,6 +69,9 @@ class LiveSession:
             self.emulator = AndroidEmulator(log_dir=log_dir, claim=claim)
         else:
             self.emulator = None
+        self._simulators = simulators if simulators is not None else SimulatorInventory()
+        self.simulator: SimulatorDeviceControl | None = None
+        self._simulator_booted_here = False
         self._device: str | None = None
         self._started = False
         self._system_window: SystemWindow | None = None
@@ -83,6 +90,11 @@ class LiveSession:
                     self.settings.gpu,
                 )
                 self._device = device_id(self.settings.target, serial)
+            elif self.settings.target is LiveTarget.IOS_SIMULATOR:
+                self.simulator, self._simulator_booted_here = open_simulator(
+                    self.settings, self._simulators
+                )
+                self._device = device_id(self.settings.target, self.simulator.udid)
             else:
                 self._device = device_id(self.settings.target)
             prepare_device(self.settings, self.emulator)
@@ -179,6 +191,14 @@ class LiveSession:
                 self.server.close()
                 self._started = False
                 self._system_window = None
+                self._shutdown_owned_simulator()
+
+    def _shutdown_owned_simulator(self) -> None:
+        """Shut down the simulator only when this session booted it."""
+        simulator, owned = self.simulator, self._simulator_booted_here
+        self.simulator, self._simulator_booted_here = None, False
+        if simulator is not None and owned:
+            simulator.shutdown()
 
     def _track_app_package(self) -> None:
         """Remember the connected app package for later foreground checks."""

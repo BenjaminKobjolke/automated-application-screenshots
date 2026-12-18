@@ -8,7 +8,9 @@ from typing import Protocol
 
 from .android_emulator import AndroidEmulator
 from .live_config import LiveTarget
+from .ios_simulator_device import SimulatorDeviceControl
 from .live_session_android_recovery import capture_named_android_shot
+from .live_session_ios import capture_ios_shot
 from .live_session_workflows import (
     LiveSessionWorkflowHost,
     capture_shot,
@@ -29,6 +31,7 @@ class LiveSessionShotHost(LiveSessionWorkflowHost, Protocol):
 
     _system_window: SystemWindow | None
     emulator: AndroidEmulator | None
+    simulator: SimulatorDeviceControl | None
 
     def _require_started(self) -> None: ...
 
@@ -47,6 +50,10 @@ def capture_session_shot(
         and session.settings.target is not LiveTarget.ANDROID_EMULATOR
     ):
         raise LiveError("orientation requires the android_emulator target")
+    if session.settings.target is LiveTarget.IOS_SIMULATOR:
+        if session.simulator is None:
+            raise LiveError("the ios_simulator session has no simulator")
+        return capture_ios_shot(session.app_link, session.simulator, request, session.settings)
 
     try:
         rotation = nullcontext()

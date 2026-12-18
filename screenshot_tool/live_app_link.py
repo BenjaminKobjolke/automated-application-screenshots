@@ -1,11 +1,11 @@
 """Request and receive events on the app-side automation connection."""
 
 import time
+from typing import Protocol
 
 from .app_logger import AppLogger
 from .demo_protocol import DemoEvent
 from .demo_server import DemoServer
-from .flutter_daemon import FlutterDaemon
 from .live_config import LiveSettings
 from .live_types import LiveConnectionLost, LiveError, LiveEventTimeout, LiveFlutterExited
 
@@ -19,10 +19,19 @@ def _now() -> str:
     return time.strftime("%H:%M:%S")
 
 
-class LiveAppLink:
-    """Coordinate app commands and events with the owning Flutter daemon."""
+class AppProcess(Protocol):
+    """The process that hosts the connected app (a Flutter daemon or a launched app)."""
 
-    def __init__(self, server: DemoServer, daemon: FlutterDaemon) -> None:
+    @property
+    def output(self) -> str: ...
+
+    def is_running(self) -> bool: ...
+
+
+class LiveAppLink:
+    """Coordinate app commands and events with the process that owns the app."""
+
+    def __init__(self, server: DemoServer, daemon: AppProcess) -> None:
         self.server = server
         self.daemon = daemon
 

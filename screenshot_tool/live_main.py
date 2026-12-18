@@ -101,6 +101,8 @@ def resolve_settings(
     settings = configured
     if args.target:
         settings = replace(settings, target=LiveTarget(args.target))
+        if settings.target is LiveTarget.IOS_SIMULATOR and settings.simulator is None:
+            parser.error("--target ios_simulator requires live.simulator in the config")
     if args.live_device:
         if settings.target is not LiveTarget.ANDROID_EMULATOR:
             parser.error("--live-device requires the android_emulator target")

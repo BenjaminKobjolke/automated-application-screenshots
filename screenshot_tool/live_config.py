@@ -15,6 +15,7 @@ class LiveTarget(Enum):
 
     WINDOWS = "windows"
     ANDROID_EMULATOR = "android_emulator"
+    IOS_SIMULATOR = "ios_simulator"
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class LiveSettings:
     project_dir: Path = Path(".")
     app_settings: dict[str, Any] = field(default_factory=dict)
     start_timeout: int | float = 600
+    # Exact UDID or unique name of the iOS Simulator for the ios_simulator target.
+    simulator: str | None = None
 
 
 _LIVE_KEYS = {
@@ -46,6 +49,7 @@ _LIVE_KEYS = {
     "project_dir",
     "app_settings",
     "start_timeout",
+    "simulator",
 }
 
 
@@ -92,7 +96,16 @@ def _live_target(config_path: Path, data: dict[str, Any]) -> LiveTarget:
     try:
         return LiveTarget(data.get("target"))
     except (ValueError, TypeError):
-        _fail(config_path, "live.target must be 'windows' or 'android_emulator'")
+        _fail(config_path, "live.target must be 'windows', 'android_emulator' or 'ios_simulator'")
+
+
+def _simulator(config_path: Path, data: dict[str, Any], target: LiveTarget) -> str | None:
+    simulator = data.get("simulator")
+    if simulator is not None and (not isinstance(simulator, str) or not simulator.strip()):
+        _fail(config_path, "live.simulator must be a non-empty string when provided")
+    if target is LiveTarget.IOS_SIMULATOR and simulator is None:
+        _fail(config_path, "live.simulator (exact UDID or name) is required for ios_simulator")
+    return simulator
 
 
 def _live_port(config_path: Path, data: dict[str, Any]) -> int:
@@ -149,6 +162,7 @@ def parse_live(config_path: Path, data: Any) -> LiveSettings:
         _fail(config_path, "live.start_timeout must be a positive number of seconds")
 
     return LiveSettings(
+        simulator=_simulator(config_path, data, target),
         target=target,
         port=port,
         avd=avd,
@@ -173,6 +187,8 @@ def automation_host(target: LiveTarget, port: int) -> str:
     hosts = {
         LiveTarget.WINDOWS: "127.0.0.1",
         LiveTarget.ANDROID_EMULATOR: "127.0.0.1",
+        # The simulator shares the Mac's network stack, so loopback reaches the tool directly.
+        LiveTarget.IOS_SIMULATOR: "127.0.0.1",
     }
     try:
         host = hosts[target]
@@ -181,10 +197,10 @@ def automation_host(target: LiveTarget, port: int) -> str:
     return f"{host}:{port}"
 
 
-def device_id(target: LiveTarget, emulator_serial: str | None = None) -> str:
-    """Return Flutter's device id for the selected target."""
+def device_id(target: LiveTarget, device_serial: str | None = None) -> str:
+    """Return Flutter's device id: the emulator serial or the simulator UDID."""
     if target is LiveTarget.WINDOWS:
         return "windows"
-    if target is LiveTarget.ANDROID_EMULATOR and emulator_serial:
-        return emulator_serial
-    raise ValueError("an emulator serial is required for android_emulator")
+    if device_serial:
+        return device_serial
+    raise ValueError(f"a device serial or UDID is required for {target.value}")
