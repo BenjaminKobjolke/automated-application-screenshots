@@ -91,6 +91,14 @@ The adapter must not omit an obligation to make recovery easier. A canonical SHA
 
 ## Recovery behavior
 
+A retry recognises a recovery-launched emulator that outlived its launcher when it has the same
+AVD, the recorded launcher as its parent, a later start time and (when known) the recorded port.
+It records that child and reuses it under the normal identity checks. A recorded launcher that is
+gone with no surviving child no longer blocks recovery. A failed cold boot stops the launcher's
+whole process tree. A new device's transient `offline` state is tolerated until the 180-second
+boot limit. Unreadable identities and same-AVD or same-serial devices the tool cannot prove it
+started are still refused and never killed.
+
 Recovery serializes against owned cleanup for the whole device lifecycle. It first verifies the exact owner, upstream generation, folder, AVD and error reservation, then fences the reservation as not ready. The persisted recovery record blocks ordinary startup, stop and cleanup paths from bypassing pending work.
 
 If the recorded emulator is still present, recovery reuses it only when its saved process identity, serial, and AVD association can all be proved. Otherwise it may cold-boot the same reserved AVD only after proving the old resources are gone and checking that no unowned or ambiguous same-AVD occupant exists. A device that is offline, unreadable, reused, or occupied by another process is not adopted or killed.
