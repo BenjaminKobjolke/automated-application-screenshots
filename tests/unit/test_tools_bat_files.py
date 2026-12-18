@@ -1,6 +1,9 @@
 """Guard batch files offered as Tickets Watcher commands."""
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,25 +20,52 @@ BATCH_FILES = sorted(
 def test_batch_file_finishes_without_input_and_returns_status(batch_file: Path) -> None:
     lines = batch_file.read_text(encoding="utf-8").splitlines()
     assert not any(re.match(r"^\s*pause\b", line, re.IGNORECASE) for line in lines)
-    assert next(line for line in reversed(lines) if line.strip()).strip().lower().startswith(
-        "exit /b"
+    assert (
+        next(line for line in reversed(lines) if line.strip()).strip().lower().startswith("exit /b")
     )
 
 
-def test_start_emulator_detaches_without_start_in_watcher_run() -> None:
+def test_start_emulator_never_blocks_the_calling_shell() -> None:
     content = (TOOLS_DIR / "start_emulator.bat").read_text(encoding="utf-8")
 
-    watcher_branch, terminal_branch = content.split(
-        ':: Detached on purpose: the emulator keeps running after this bat ends.'
+    assert "Start-Process" in content
+    assert not re.search(r"^\s*start ", content, re.IGNORECASE | re.MULTILINE)
+
+
+def test_start_emulator_cold_boots_without_crash_dialog_on_an_optional_port() -> None:
+    content = (TOOLS_DIR / "start_emulator.bat").read_text(encoding="utf-8")
+
+    assert "-no-snapshot-load -no-snapshot-save -crash-report-mode disabled" in content
+    assert "-port %~2" in content
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs a batch file")
+def test_start_emulator_refuses_a_partial_avd_name(tmp_path: Path) -> None:
+    # The fake comes first on PATH, so the real emulator is never called.
+    (tmp_path / "emulator.bat").write_text(
+        "@echo off\necho Known_Avd\necho Known_Avd_Second\n", encoding="utf-8"
     )
-    assert 'if "%TICKETS_WATCHER_COMMAND_RUN%"=="1"' in watcher_branch
-    assert "Start-Process" in watcher_branch
-    assert 'start "Android Emulator' in terminal_branch
+    result = subprocess.run(
+        ["cmd", "/c", str(TOOLS_DIR / "start_emulator.bat"), "Known"],
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    assert "ERROR: no AVD named Known" in result.stdout
 
 
-def test_reset_emulator_bounds_adb_wait_only_for_watcher_run() -> None:
+# Read, never run: a broken reset would stop or wipe a real emulator on this computer.
+def test_reset_emulator_stops_only_the_named_avd_before_wiping() -> None:
     content = (TOOLS_DIR / "reset_emulator.bat").read_text(encoding="utf-8")
 
-    assert 'if "%TICKETS_WATCHER_COMMAND_RUN%"=="1"' in content
-    assert "WaitForExit(30000)" in content
-    assert '"%ADB%" wait-for-disconnect' in content
+    assert "emu kill" not in content
+    name_check = content.index('if "%~1"==""')
+    stop = content.index('stop_emulator.bat" %1')
+    wipe = content.index("EMULATOR_EXTRA_ARGS=-wipe-data")
+    assert name_check < stop < wipe
+    assert 'start_emulator.bat" %1 %2' in content
