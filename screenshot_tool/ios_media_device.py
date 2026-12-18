@@ -96,6 +96,9 @@ class MediaDisplay:
             )
             self._saved, self._locale_changed = leftover, True
             self._booted_by_killed_run = bool(leftover.get("booted_by_run"))
+            if booted_here and not self._booted_by_killed_run:
+                leftover["booted_by_run"] = True  # this run booted it: a later run shuts it
+                self._store_state()
         else:
             self._saved = {
                 "appearance": control.appearance(),

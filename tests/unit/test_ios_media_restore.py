@@ -109,6 +109,27 @@ def test_the_state_file_records_whether_the_run_booted_the_simulator(tmp_path: P
     assert written and written[0]["booted_by_run"] is True
 
 
+def test_a_boot_by_this_run_is_kept_in_a_leftover_state(tmp_path: Path):
+    """Killed again after booting it: the run after that still shuts the simulator down."""
+    harness = Harness(tmp_path)
+    state = _state_file(tmp_path)
+    state.parent.mkdir(parents=True)
+    saved = {"appearance": "light", "content_size": "large", "languages": ["en-DE", "de-DE"]}
+    state.write_text(json.dumps({**saved, "region": "en_DE", "booted_by_run": False}))
+    simctl_answer = harness.simctl.answer_default
+
+    def killed_after_prepare(call):
+        if call[:1] == ["spawn"] and "AppleLanguages" in call:
+            raise KeyboardInterrupt  # stands in for the kill right after prepare
+        return simctl_answer(call)
+
+    harness.simctl.handlers["spawn"] = killed_after_prepare
+    with pytest.raises(KeyboardInterrupt):
+        harness.batch().capture(harness.out)
+
+    assert json.loads(state.read_text())["booted_by_run"] is True
+
+
 def test_keys_that_were_absent_are_deleted_again(tmp_path: Path):
     harness = Harness(tmp_path)
     harness.simctl.global_defaults = {}
