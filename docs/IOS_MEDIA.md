@@ -63,12 +63,18 @@ machine paths, simulator UDIDs or credentials belong in it.
 |---|---|
 | `doctor` | Read-only: macOS, `xcrun`, `ffprobe`, app bundle (bundle id, simulator build, version, content hash of the whole bundle), port free, simulators resolve and are dedicated. |
 | `plan` | Lists every shot (slot, locale, scene, expected text). No side effects. |
-| `capture` | Captures into a new run, or `--resume RUN_ID`; `--slot` / `--locale` filter (unknown values are errors). Exit 0 only when every profile shot is captured. |
+| `capture` | Captures into a new run, or `--resume RUN_ID`; `--slot` / `--locale` filter (unknown values are errors). Exit 0: every profile shot captured; 1: a capture failed; 3: everything requested was captured but shots outside the filter are still missing (incomplete, not an error). |
 | `run` | `capture`, then `validate` and the review gallery. |
 | `validate` | Checks a run (see below); exit 1 lists every problem. |
 | `review` | Rewrites `review.html` for a run. |
-| `export` | Writes `<export>/media/<version>/sets.json` and the files from a validated run. |
-| `record` | Records a walkthrough video for one `--slot` and `--locale` (`--dwell` seconds per scene). |
+| `export` | Writes `<export>/media/<version>/sets.json` and the files from a validated run, plus the private candidate record `<export>/candidate-<version>.json`; prints the `mediaDigest`. |
+| `verify` | `--run R --export E`: every exported file must be the reviewed capture (hash), `sets.json` must be exactly what the profile exports (sets, order, fields), no extra files, and the digest must match the candidate record; prints `mediaDigest`. |
+| `record` | Records a walkthrough video for one `--slot` and `--locale` (`--dwell` seconds per scene); with `--app-preview`, records the profile's `app_preview` interaction as an App Store app preview candidate. |
+| `check-preview` | `--file F --slot S`: checks any video against the App Preview rules below. |
+
+`plan`, `validate`, `verify` and `check-preview` never run `simctl` (tested). `capture`/`run`
+(120 min) and `record` (30 min) stop at an overall deadline (`--deadline-minutes`), which
+unwinds like Ctrl-C: settings restored, lock released, app stopped.
 
 ```bash
 uv run --project <tool> screenshot-ios-media doctor --profile <profile.json>
@@ -78,10 +84,18 @@ uv run --project <tool> screenshot-ios-media export --profile <profile.json> --r
 
 ## How a shot is taken
 
-Per device: boot when shut down (only a simulator the run booted is shut down again), remember
-the appearance, set the profile appearance and status bar (`9:41`, 100 % charged, full Wi-Fi and cellular bars). Per
-locale: terminate, uninstall, install, launch with the locale arguments, wait for the app to
-connect. Per scene:
+Per device: the simulator must be the run's exact UDID, have the profile prefix and, when the
+profile names them, the device type and runtime; it is locked exclusively for the run
+(`flock` in `SCREENSHOT_TOOL_SIMULATOR_LOCKS` or `~/.cache/screenshot-tool/simulator-locks`,
+released by the kernel even if the process is killed). Boot when shut down (only a simulator
+the run booted is shut down again), remember appearance, Dynamic Type size and system
+language/region, then set the profile's appearance and `content_size`. Per locale: set the
+simulator's system language and region to the store locale and reboot it when they change
+(the status bar's date and 12/24-hour clock follow the system locale, and only a full reboot
+applies the hour format), then the status bar (`9:41` on the run's date, 100 % charged, full
+Wi-Fi and cellular bars); terminate, uninstall, install, launch with the locale arguments, wait
+for the app to connect and for its diagnostics log to show `fixture-start <fixture_revision>`.
+Per scene:
 
 1. connector `navigate` with the profile's `app_settings`;
 2. `read_text` must contain every expected string (from the semantics tree, so off-stage
@@ -92,17 +106,25 @@ connect. Per scene:
    excluded): mean difference ≤ 12 and worst grid cell ≤ 40, so a system alert, a banner or
    another app fails the shot;
 6. the capture is converted to opaque RGB (refused if any pixel is transparent), its size must
-   be an accepted size of the slot, and it replaces the target atomically.
+   be an accepted size of the slot, and it replaces the target atomically;
+7. the app's diagnostics log must show no new Flutter error (a red error box, a layout
+   overflow, an uncaught exception); otherwise the shot is deleted and fails. Refused network
+   attempts are recorded per locale and slot in `run.json` (`network_refused`).
 
 A failing scene ends that locale on that device (the app state is no longer known); other
 locales and devices still run. A device set-up failure is recorded and the next device runs.
-Appearance and status bar are restored (simctl cannot read overrides back, so the status bar is
-cleared; the simulator is dedicated, so nobody else's overrides are lost).
+Appearance, Dynamic Type size and the system language/region are restored (with a reboot when
+the run did not boot the simulator itself), and the status bar is cleared (simctl cannot read
+overrides back; the simulator is dedicated, so nobody else's overrides are lost). Each restore
+step runs even if an earlier one fails, also on Ctrl-C.
 
 ## Runs, resume and validation
 
 `<out>/runs/<run-id>/run.json` (written atomically after every scene) holds one receipt per
-shot: file, sha256, size, frame agreement, matched text, simulator and runtime. The run is
+shot: file, sha256, size, frame agreement, matched text, simulator and runtime. The run (schema 3) also records the capture environment (tool and profile
+source revisions, Xcode version and build, fixture revision, app settings, appearance, Dynamic
+Type size, status bar and date) and each slot's simulator (name, device type, runtime and
+runtime build); `--resume` refuses any change to them. The run is
 bound to the profile file (sha256), the app build (version, build number and a hash of every bundle file except the code
 signature; a Flutter debug `Runner` is only a stub, so Dart-only rebuilds must change it too)
 and one simulator UDID per slot. `--resume RUN_ID` captures only shots whose receipt is missing
@@ -124,7 +146,11 @@ by the tool". Export is a separate command for after the owner's review:
   its receipt, writes `sets.json` and swaps the folder in;
 - an existing export is refused unless `--replace`, which moves it aside to
   `<version>.replaced-<stamp>` (never deleted);
-- `run/export.json` records relative files and hashes only.
+- `run/export.json` records relative files and hashes only;
+- `<export>/candidate-<version>.json`, beside (never inside) the media folder: run id, profile
+  hash, app build, environment, simulators, ordered sets, file hashes and the `mediaDigest`,
+  with the status "candidate: technically validated, owner approval not recorded". A replaced
+  export keeps its record as `<version>.replaced-<stamp>.candidate.json`.
 
 `sets.json` (schema 1): `{"schema":1,"lookupVersion":"2026-12-18","version":"1.0.0","sets":[{"locale":"en-US","displayType":"APP_IPHONE_61","operation":"replace","files":["en-US/APP_IPHONE_61/01-home.png", …]}]}`,
 one set per locale and slot, files relative to `sets.json` in the profile's scene order.
@@ -161,8 +187,24 @@ file is finalized. Output: `<out>/videos/<id>/<locale>/<slot>/`
 - `video.json` — locale, slot, scenes, wall-clock length, app build, simulator, and per file
   sha256, bytes and ffprobe facts; no machine paths; owner approval not recorded.
 
-App Store app-preview rules (accepted sizes, 15–30 s length) are not checked; treat videos as
-local review and web material.
+These walkthroughs are local review and web material, not App Store app previews.
+
+## App Store app previews
+
+`record --app-preview --slot S --locale L` plays the profile's `app_preview` script while the
+simulator records: a start screen, then only real inputs (`tap_text` with `exact`/`contains`
+and `index`, `tap_key`, `type_text`, `press_key`) and `wait`s; a step may list text that must
+then be visible, so a tap that leads nowhere fails. A script of only waits is refused. Output
+in `<out>/app-previews/<id>/<locale>/<slot>/`: `raw.mov`, `app-preview.mp4`, first/middle/last
+frames, `frame-poster.png` (suggested poster at `poster_seconds`, default 5 s) and
+`app-preview.json` (timeline, checks, environment, hashes).
+
+Checked locally (Apple's App Preview specifications, read 2026-12-18): 886×1920 for iPhones
+with Dynamic Island, 1200×1600 for 13-inch iPads; 15–30 s; ≤ 500 MB; H.264 High Profile ≤ 4.0
+at 10–12 Mbps (encoded at 11 Mbps CBR); constant ≤ 30 fps; stereo AAC 256 kbps at 44.1/48 kHz;
+.mov/.m4v/.mp4. The recording is cover-scaled and centre-cropped by a few pixels, never
+upscaled; a real interaction shorter than 15 s is refused, never padded. Previews are optional
+for submission; Apple's acceptance stays unverified because nothing is uploaded.
 
 ## Live iteration
 
@@ -178,6 +220,11 @@ rewrite the app's `ios/Flutter/Generated.xcconfig` (target and `DART_DEFINES`); 
 | Symptom | Action |
 |---|---|
 | `capture` exit 1 with failures | Fix the cause (see the failure line), then `capture --resume <run-id>`. |
+| `capture` exit 3 "partial run" | Nothing failed; capture the remaining locales/slots with `capture --resume <run-id>`. |
+| "is in use by pid N" | Another run holds the simulator; wait for it. A killed run's lock is released automatically. |
+| "the capture environment changed" on resume | Xcode, the runtime, a revision, a setting or the date changed: start a new run. |
+| "exceeded its N-minute deadline" | Everything was restored; find the stuck step, or raise `--deadline-minutes`. |
+| "the app reported errors" | A Flutter error during the shot; see the summary and the app's diagnostics log. |
 | "the app was rebuilt since this run started" | Start a new run; captures of two builds never mix. |
 | "is not dedicated to media" | Create a simulator whose name has the profile prefix (`xcrun simctl create "<prefix>…" <device type>`). |
 | "does not show expected text" | The app showed another screen or an error; look at the visible text in the message. |
