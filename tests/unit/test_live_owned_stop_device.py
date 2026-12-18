@@ -25,6 +25,7 @@ def test_serial_reused_for_another_avd_is_never_killed(tmp_path: Path, monkeypat
         return subprocess.CompletedProcess(args, 0, "Pixel_9_Isolated\n", "")
 
     monkeypatch.setattr(live_owned_stop, "_run_adb", run_adb)
+    monkeypatch.setattr(live_owned_stop, "confirm_serial_gone", lambda _serial, _avd: True)
 
     result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
 

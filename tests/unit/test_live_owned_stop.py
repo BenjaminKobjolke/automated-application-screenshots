@@ -182,6 +182,7 @@ def test_offline_transition_after_emu_kill_is_waited_out(monkeypatch: pytest.Mon
     )
     monkeypatch.setattr(live_owned_stop, "find_sdk_program", lambda *_args: "adb")
     monkeypatch.setattr(live_owned_stop, "_observe_device", lambda *_args: next(observations))
+    monkeypatch.setattr(live_owned_stop, "observe_device", lambda *_args: next(observations))
     monkeypatch.setattr(live_owned_stop, "_run_adb", lambda args: subprocess.CompletedProcess(args, 0, "", ""))
     monkeypatch.setattr(live_owned_stop.time, "sleep", lambda _seconds: None)
 
