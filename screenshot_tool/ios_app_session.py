@@ -10,6 +10,7 @@ home screen or a stale frame fails the scene instead of passing as a screenshot.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -22,6 +23,7 @@ from .demo_server import DemoServer
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_app_link import LiveAppLink
 from .live_config import LiveSettings, LiveTarget
+from .live_input import InputRequest, build_input_payload
 from .live_types import LiveError
 from .native_frame_check import FrameAgreement, compare_frames
 
@@ -132,6 +134,28 @@ class IosAppSession:
         link = self._require_link()
         link.request(self._navigate(request), "navigated", _COMMAND_TIMEOUT_S)
         return _check_text(link, request.scene, request.expected_text)
+
+    def act(
+        self, request: InputRequest, expected_text: Sequence[str] = (), timeout: float = 10.0
+    ) -> None:
+        """Send one real input (tap, type, key) and wait until ``expected_text`` is visible."""
+        link = self._require_link()
+        link.request(build_input_payload(request), request.kind.reply_event, _COMMAND_TIMEOUT_S)
+        if not expected_text:
+            return
+        deadline = time.monotonic() + timeout
+        while True:
+            event = link.request({"command": "read_text"}, "visible_text", _COMMAND_TIMEOUT_S)
+            visible = [entry.text for entry in event.entries or ()]
+            missing = [text for text in expected_text if not _shown(text, visible)]
+            if not missing:
+                return
+            if time.monotonic() >= deadline:
+                raise LiveError(
+                    f"after {request.kind.value} {request.text or request.key!r}, "
+                    f"{', '.join(missing)} did not appear"
+                )
+            time.sleep(0.3)
 
     def stop(self) -> None:
         """Close the connection and stop the app this session launched."""

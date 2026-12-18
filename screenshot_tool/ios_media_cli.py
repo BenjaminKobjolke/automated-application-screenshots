@@ -13,10 +13,12 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .app_logger import AppLogger
+from .ios_media_app_preview import check_app_preview
 from .ios_media_candidate import verify_export
 from .ios_media_capture import CaptureResult, MediaBatch
 from .ios_media_doctor import run_doctor
 from .ios_media_export import ExportError, export_run
+from .ios_media_preview_recorder import AppPreviewRecorder
 from .ios_media_profile import MediaProfile, ProfileError, load_profile
 from .ios_media_review import write_review
 from .ios_media_run import RunError
@@ -47,6 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("export", "write the updater media folder from a validated run"),
         ("verify", "check an export against the run's reviewed captures; print mediaDigest"),
         ("record", "record a walkthrough video of every scene for one slot and locale"),
+        ("check-preview", "check a video file against Apple's App Preview rules for a slot"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--profile", type=Path, required=True)
@@ -63,6 +66,14 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--slot", required=True)
             command.add_argument("--locale", required=True)
             command.add_argument("--dwell", type=float, default=3.0, help="seconds per scene")
+            command.add_argument(
+                "--app-preview",
+                action="store_true",
+                help="record the profile's app_preview interaction as an App Preview candidate",
+            )
+        if name == "check-preview":
+            command.add_argument("--file", type=Path, required=True)
+            command.add_argument("--slot", required=True)
         if name in ("capture", "run"):
             command.add_argument("--out", type=Path, required=True, help="output root")
             command.add_argument("--resume", metavar="RUN_ID")
@@ -100,6 +111,7 @@ def _dispatch(args: argparse.Namespace, profile: MediaProfile) -> int:
         "review": lambda a, p: _check_and_review(p, a.run, write=True),
         "verify": lambda a, p: _verify(p, a.run, a.export),
         "export": _export,
+        "check-preview": _check_preview,
     }
     return handlers[args.command](args, profile)
 
@@ -119,11 +131,33 @@ def _capture(args: argparse.Namespace, profile: MediaProfile) -> int:
 
 
 def _record(args: argparse.Namespace, profile: MediaProfile) -> int:
+    if args.app_preview:
+        preview = AppPreviewRecorder(profile, SimulatorInventory()).record(
+            args.out, args.slot, args.locale
+        )
+        for issue in preview.issues:
+            AppLogger.error(issue)
+        AppLogger.info(
+            f"app preview candidate in {preview.folder} (receipt {preview.receipt.name})"
+        )
+        return EXIT_OK if not preview.issues else EXIT_PROBLEMS
     video = Walkthrough(profile, SimulatorInventory()).record(
         args.out, args.slot, args.locale, args.dwell
     )
     AppLogger.info(f"video written to {video.folder} (receipt {video.receipt.name})")
     return EXIT_OK
+
+
+def _check_preview(args: argparse.Namespace, _profile: MediaProfile) -> int:
+    check = check_app_preview(args.file, args.slot)
+    for key, value in check.facts.items():
+        AppLogger.info(f"{key}: {value}")
+    for issue in check.issues:
+        AppLogger.error(issue)
+    AppLogger.info(
+        "meets the local App Preview checks" if check.ok else f"{len(check.issues)} problem(s)"
+    )
+    return EXIT_OK if check.ok else EXIT_PROBLEMS
 
 
 def _export(args: argparse.Namespace, profile: MediaProfile) -> int:

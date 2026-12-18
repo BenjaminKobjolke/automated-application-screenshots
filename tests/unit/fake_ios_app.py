@@ -29,6 +29,8 @@ class FakeIosApp:
     # When set, each screen draws its own color and the simulator display follows it.
     screen_colors: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     display: object | None = None  # a FakeSimctl whose screen_color is kept in step
+    # Tapping a visible text replaces the visible text with this list (a new screen).
+    on_tap: dict[str, list[str]] = field(default_factory=dict)
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self._run, daemon=True)
@@ -61,6 +63,11 @@ class FakeIosApp:
                 for text in self.visible_text
             ]
             return {"event": "visible_text", "entries": entries}
+        if name == "tap_text":
+            if command["text"] not in self.visible_text:
+                return {"event": "error", "message": f"no visible text {command['text']!r}"}
+            self.visible_text = list(self.on_tap.get(command["text"], self.visible_text))
+            return {"event": "text_tapped", "text": command["text"]}
         if name == "screenshot":
             return {"event": "screenshot", "name": command["name"], "png": png(self.frame_color)}
         return {"event": "error", "message": f"unknown command {name}"}

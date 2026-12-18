@@ -27,6 +27,7 @@ from .ios_media_profile_fields import (
     _text,
     _version,
 )
+from .ios_media_preview_script import PreviewScript, parse_preview
 from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES, STORE_LOCALES
 
 __all__ = [
@@ -52,6 +53,7 @@ _KEYS = {
     "scenes",
     "content_size",
     "fixture_revision",
+    "app_preview",
 }
 
 
@@ -111,6 +113,7 @@ class MediaProfile:
     # Container-relative log the app writes (see ios_app_diagnostics), or None.
     diagnostics_log: str | None
     fixture_revision: str | None  # the app fixture's data revision, recorded per run
+    app_preview: PreviewScript | None  # the interaction an App Preview records
     locales: tuple[MediaLocale, ...]
     devices: tuple[MediaDevice, ...]
     scenes: tuple[MediaScene, ...] = field(default=())
@@ -160,6 +163,7 @@ def load_profile(
         content_size=_content_size(data.get("content_size", "large")),
         diagnostics_log=_diagnostics(app),
         fixture_revision=_optional_text(data, "fixture_revision"),
+        app_preview=parse_preview(data.get("app_preview"), [x.store_locale for x in locales]),
         locales=locales,
         devices=devices,
         scenes=_scenes(data, locales),

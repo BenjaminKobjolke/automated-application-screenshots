@@ -83,6 +83,7 @@ class Harness:
         self.servers: list[DemoServer] = []
         self.apps: list[FakeIosApp] = []
         self.hidden: set[str] = set()  # texts the app should not show
+        self.on_tap: dict[str, list[str]] = {}  # tapped text -> text shown afterwards
         self.simctl.handlers["launch"] = self._launch
         self.simctl.handlers["ui"] = self._ui
 
@@ -108,6 +109,7 @@ class Harness:
             visible_text=visible,
             screen_colors=SCREEN_COLORS,
             display=self.simctl,
+            on_tap=dict(self.on_tap),
         )
         self.apps.append(app)
         app.start()
