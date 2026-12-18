@@ -46,8 +46,15 @@ def _broken(change) -> dict:
         (lambda d: d["scenes"][1]["expected_text"].pop("de-DE"), "expected_text.de-DE"),
         (
             lambda d: d["locales"].update({"de_DE": {"language": "de", "region": "de_DE"}}),
-            "full App",
+            "App Store Connect locale",
         ),
+        (
+            lambda d: d["locales"].update({"de-AT": {"language": "de", "region": "de_AT"}}),
+            "App Store Connect locale",
+        ),
+        (lambda d: d.update({"version": "../../escaped"}), "app version"),
+        (lambda d: d.update({"version": "1"}), "app version"),
+        (lambda d: d.pop("dedicated_simulator_prefix"), "dedicated_simulator_prefix"),
         (lambda d: d.update({"port": 0}), "AUTOMATION_HOST port"),
         (lambda d: d.update({"appearance": "auto"}), "light' or 'dark"),
         (lambda d: d.update({"upload": True}), "unknown profile keys: upload"),

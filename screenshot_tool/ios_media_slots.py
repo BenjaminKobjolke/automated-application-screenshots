@@ -20,6 +20,12 @@ SLOT_SIZES: dict[str, tuple[tuple[int, int], ...]] = {
     "APP_IPAD_PRO_3GEN_129": ((2064, 2752), (2048, 2732)),
 }
 
+# App Store Connect localization ids the updater accepts (apple_updater.store.localizations).
+STORE_LOCALES = frozenset(
+    "ar-SA ca cs da de-DE el en-AU en-CA en-GB en-US es-ES es-MX fi fr-CA fr-FR he hi hr hu "
+    "id it ja ko ms nl-NL no pl pt-BR pt-PT ro ru sk sv th tr uk vi zh-Hans zh-Hant".split()
+)
+
 
 def size_fits(slot: str, size: tuple[int, int]) -> bool:
     """Whether ``size`` (width, height) is an accepted size for ``slot``."""

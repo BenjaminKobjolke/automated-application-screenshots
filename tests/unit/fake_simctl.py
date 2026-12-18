@@ -36,6 +36,8 @@ class FakeSimctl:
         self.screenshot_size = (1206, 2622)
         # simctl writes RGBA for --mask=ignored; alpha 255 everywhere on a real display.
         self.screenshot_alpha = 255
+        # What the display shows; a fake app sets it when it navigates.
+        self.screen_color = (20, 40, 60)
 
     def __call__(self, args: Sequence[str], timeout: float) -> subprocess.CompletedProcess[str]:
         call = list(args)
@@ -49,7 +51,7 @@ class FakeSimctl:
         if call[:2] == ["list", "devices"]:
             return 0, json.dumps({"devices": self.devices}), ""
         if call[0] == "io" and call[2] == "screenshot":
-            color = (20, 40, 60, self.screenshot_alpha)
+            color = (*self.screen_color, self.screenshot_alpha)
             Image.new("RGBA", self.screenshot_size, color).save(Path(call[-1]))
             return 0, "Wrote screenshot", ""
         if call[0] == "launch":

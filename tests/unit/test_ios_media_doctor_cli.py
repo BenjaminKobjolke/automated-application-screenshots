@@ -3,6 +3,7 @@
 import plistlib
 from pathlib import Path
 
+from fake_simctl import PRO_UDID, RUNTIME, device
 from ios_media_helpers import Harness
 
 from screenshot_tool import ios_media_cli
@@ -28,7 +29,9 @@ def test_doctor_passes_on_a_ready_mac_and_changes_nothing(tmp_path: Path):
 def test_doctor_reports_missing_simulator_wrong_bundle_and_platform(tmp_path: Path):
     harness = Harness(tmp_path)
     plist = harness.profile().app_bundle / "Info.plist"
-    plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "other.app"}))
+    plist.write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "other.app", "CFBundleExecutable": "Runner"})
+    )
     harness.simctl.devices = {}
 
     checks = _checks(harness, which=lambda name: None, platform="win32")
@@ -38,6 +41,20 @@ def test_doctor_reports_missing_simulator_wrong_bundle_and_platform(tmp_path: Pa
     assert checks["ffprobe"].ok  # optional, video only
     assert "other.app" in checks["app bundle"].detail
     assert not checks["simulator APP_IPHONE_61"].ok
+
+
+def test_doctor_refuses_a_simulator_that_is_not_dedicated_to_media(tmp_path: Path):
+    harness = Harness(tmp_path)
+    harness.simctl.devices = {RUNTIME: [device(PRO_UDID, "Media Pro")]}
+    harness.profile_path.write_text(
+        harness.profile_path.read_text().replace('"Media "', '"GoRabbits Media "'),
+        encoding="utf-8",
+    )
+
+    check = _checks(harness, which=lambda name: name, platform="darwin")["simulator APP_IPHONE_61"]
+
+    assert not check.ok
+    assert "would delete its app data" in check.detail
 
 
 def test_cli_plan_lists_every_shot(tmp_path: Path):

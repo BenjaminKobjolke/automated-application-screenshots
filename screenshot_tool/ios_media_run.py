@@ -25,7 +25,7 @@ from typing import Any
 RUN_FILE = "run.json"
 CAPTURES_DIR = "captures"
 RUNS_DIR = "runs"
-RUN_SCHEMA = 1
+RUN_SCHEMA = 2  # 2: app build, simulator per slot, worst frame cell
 
 
 class RunError(ValueError):
@@ -44,6 +44,7 @@ class ShotReceipt:
     width: int
     height: int
     frame_difference: float
+    frame_worst_cell: float
     matched_text: tuple[str, ...]
     simulator: str
     runtime: str
@@ -63,6 +64,8 @@ class RunRecord:
     profile_sha256: str
     version: str
     started_at: str
+    app_build: str  # version, build and executable hash of the captured app
+    simulators: dict[str, str] = field(default_factory=dict)  # slot -> UDID used
     shots: list[ShotReceipt] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     finished_at: str | None = None
@@ -137,6 +140,8 @@ def load_run(run_directory: Path) -> RunRecord:
             profile_sha256=data["profile_sha256"],
             version=data["version"],
             started_at=data["started_at"],
+            app_build=data["app_build"],
+            simulators=dict(data["simulators"]),
             shots=[_receipt(item) for item in data["shots"]],
             failures=list(data["failures"]),
             finished_at=data.get("finished_at"),

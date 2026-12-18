@@ -26,6 +26,9 @@ class FakeIosApp:
     frame_color: tuple[int, int, int] = (20, 40, 60)
     visible_text: list[str] = field(default_factory=lambda: ["Morning walk", "Today"])
     commands: list[dict] = field(default_factory=list)
+    # When set, each screen draws its own color and the simulator display follows it.
+    screen_colors: dict[str, tuple[int, int, int]] = field(default_factory=dict)
+    display: object | None = None  # a FakeSimctl whose screen_color is kept in step
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self._run, daemon=True)
@@ -47,6 +50,10 @@ class FakeIosApp:
         if name == "list_screens":
             return {"event": "screens", "screens": [{"name": "home"}, {"name": "habit_edit"}]}
         if name == "navigate":
+            if command["screen"] in self.screen_colors:
+                self.frame_color = self.screen_colors[command["screen"]]
+                if self.display is not None:
+                    self.display.screen_color = self.frame_color  # type: ignore[attr-defined]
             return {"event": "navigated", "screen": command["screen"]}
         if name == "read_text":
             entries = [

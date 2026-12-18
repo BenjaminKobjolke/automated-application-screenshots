@@ -1,17 +1,18 @@
 """Read-only checks that a Mac can run a store-media profile.
 
-Nothing here boots, installs, erases or changes a simulator or Xcode selection.
+Nothing here boots, installs, erases or changes a simulator or Xcode selection. A batch
+replaces the app and its data on its simulators, so only dedicated ones pass.
 """
 
 from __future__ import annotations
 
-import plistlib
 import shutil
 import socket
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_media_profile import MediaProfile
 from .ios_media_slots import SLOT_SIZES
 from .ios_simulator import SimulatorError, SimulatorInventory
@@ -51,24 +52,19 @@ def _tool(name: str, which: Callable[[str], str | None], required: bool) -> Doct
 
 
 def _app_bundle(profile: MediaProfile) -> DoctorCheck:
-    info = profile.app_bundle / "Info.plist"
-    if not info.is_file():
-        return DoctorCheck(
-            "app bundle", False, f"{profile.app_bundle.name} not built (no Info.plist)"
-        )
     try:
-        with info.open("rb") as handle:
-            plist = plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException) as error:
-        return DoctorCheck("app bundle", False, f"Info.plist unreadable: {error}")
-    bundle_id = plist.get("CFBundleIdentifier")
-    platforms = plist.get("CFBundleSupportedPlatforms", [])
-    if bundle_id != profile.bundle_id:
-        return DoctorCheck("app bundle", False, f"bundle id {bundle_id} != {profile.bundle_id}")
-    if "iPhoneSimulator" not in platforms:
-        return DoctorCheck("app bundle", False, f"not a simulator build (platforms {platforms})")
-    version = f"{plist.get('CFBundleShortVersionString')} ({plist.get('CFBundleVersion')})"
-    return DoctorCheck("app bundle", True, f"{bundle_id} {version}, simulator build")
+        info = read_app_bundle(profile.app_bundle)
+    except AppBundleError as error:
+        return DoctorCheck("app bundle", False, f"not built or unreadable: {error}")
+    if info.bundle_id != profile.bundle_id:
+        return DoctorCheck(
+            "app bundle", False, f"bundle id {info.bundle_id} != {profile.bundle_id}"
+        )
+    if not info.is_simulator_build:
+        return DoctorCheck(
+            "app bundle", False, f"not a simulator build (platforms {list(info.platforms)})"
+        )
+    return DoctorCheck("app bundle", True, f"{info.bundle_id} {info.identity}, simulator build")
 
 
 def _port(port: int) -> DoctorCheck:
@@ -90,6 +86,13 @@ def _simulators(profile: MediaProfile, inventory: SimulatorInventory) -> list[Do
             found = inventory.resolve(device.simulator)
         except SimulatorError as error:
             checks.append(DoctorCheck(name, False, str(error)))
+            continue
+        if not found.name.startswith(profile.dedicated_simulator_prefix):
+            detail = (
+                f"{found.name} is not dedicated to media (name must start with "
+                f"'{profile.dedicated_simulator_prefix}'); a batch would delete its app data"
+            )
+            checks.append(DoctorCheck(name, False, detail))
             continue
         sizes = ", ".join(f"{w}x{h}" for w, h in SLOT_SIZES[device.slot])
         detail = (

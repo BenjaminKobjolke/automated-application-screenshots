@@ -5,11 +5,13 @@ launch arguments), one native capture per scene, a receipt after every scene. A 
 that fails ends its locale on that device (the app state is no longer known); other
 locales and devices still run, and the run is incomplete until a resume fills the gap.
 Simulator state the batch changed (appearance, status bar, boot) is restored at the end.
+
+Every install replaces the app and its data, so only simulators whose name carries the
+profile's ``dedicated_simulator_prefix`` are used, and a run keeps one simulator per slot.
 """
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,21 +20,20 @@ from PIL import Image
 
 from .app_logger import AppLogger
 from .demo_server import DemoServer
+from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_app_session import AppLaunch, IosAppSession, SceneCapture, SceneRequest
 from .ios_media_profile import MediaDevice, MediaLocale, MediaProfile
-from .ios_media_run import (
-    RunRecord,
-    ShotReceipt,
-    capture_path,
-    file_sha256,
-    load_run,
-    new_run_id,
-    run_dir,
-    save_run,
-    utc_now,
+from .ios_media_resume import (
+    ANY_LOCALE,
+    check_scope,
+    failure,
+    missing_shots,
+    open_run,
+    shot_intact,
 )
+from .ios_media_run import RunRecord, ShotReceipt, capture_path, file_sha256, save_run, utc_now
 from .ios_media_slots import size_fits
-from .ios_simulator import SimulatorError, SimulatorInventory
+from .ios_simulator import SimulatorDevice, SimulatorError, SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_types import LiveError
 
@@ -45,16 +46,12 @@ class CaptureResult:
 
     run_directory: Path
     record: RunRecord
+    missing: tuple[str, ...]  # locale/slot/scene of the profile still without a capture
 
     @property
     def complete(self) -> bool:
-        """Whether the run has no failures (validation still decides exportability)."""
-        return not self.record.failures
-
-
-def profile_sha256(profile: MediaProfile) -> str:
-    """Hash of the profile file, so a resume cannot mix captures of two profiles."""
-    return hashlib.sha256(profile.source.read_bytes()).hexdigest()
+        """Every shot of the profile is captured (validation still decides exportability)."""
+        return not self.missing and not self.record.failures
 
 
 class MediaBatch:
@@ -78,34 +75,27 @@ class MediaBatch:
         locales: Sequence[str] = (),
     ) -> CaptureResult:
         """Capture into a new run, or fill the missing shots of ``resume_run_id``."""
-        directory, record = self._open_run(output_root, resume_run_id)
+        check_scope(self._profile, slots, locales)
+        try:
+            app_build = read_app_bundle(self._profile.app_bundle).identity
+        except AppBundleError as error:
+            raise LiveError(f"app bundle: {error}; build the app first") from error
         server = self._server_factory(self._profile.port)
         try:
-            for device in self._profile.devices:
-                if not slots or device.slot in slots:
-                    self._capture_device(directory, record, server, device, locales)
+            directory, record = open_run(
+                self._profile, output_root, app_build, resume_run_id, (slots, locales)
+            )
+            try:
+                for device in self._profile.devices:
+                    if not slots or device.slot in slots:
+                        self._capture_device(directory, record, server, device, locales)
+            finally:
+                record.finished_at = utc_now()
+                save_run(directory, record)
         finally:
             server.close()
-            record.finished_at = utc_now()
-            save_run(directory, record)
-        return CaptureResult(directory, record)
-
-    def _open_run(self, output_root: Path, resume_run_id: str | None) -> tuple[Path, RunRecord]:
-        digest = profile_sha256(self._profile)
-        if resume_run_id is None:
-            run_id = new_run_id()
-            directory = run_dir(output_root, run_id)
-            directory.mkdir(parents=True, exist_ok=False)
-            record = RunRecord(run_id, digest, self._profile.version, utc_now())
-        else:
-            directory = run_dir(output_root, resume_run_id)
-            record = load_run(directory)
-            if record.profile_sha256 != digest:
-                raise LiveError("the profile changed since this run started; start a new run")
-            record.failures = []
-            record.finished_at = None
-        save_run(directory, record)
-        return directory, record
+        missing = missing_shots(self._profile, directory, record)
+        return CaptureResult(directory, record, tuple(missing))
 
     def _capture_device(
         self,
@@ -124,34 +114,51 @@ class MediaBatch:
         if not wanted:
             return
         try:
-            control = SimulatorDeviceControl(
-                self._inventory.resolve(device.simulator), self._inventory.run
-            )
+            control = SimulatorDeviceControl(self._dedicated(record, device), self._inventory.run)
             booted_here = control.boot(_BOOT_TIMEOUT_S)
-        except SimulatorError as error:
-            record.failures.append(f"{device.slot}: {error}")
-            save_run(directory, record)
+        except (LiveError, SimulatorError) as error:
+            self._fail(directory, record, f"{ANY_LOCALE}/{device.slot}", error)
             return
-        previous_appearance = control.appearance()
+        previous_appearance = ""
         try:
+            previous_appearance = control.appearance()
             control.set_appearance(self._profile.appearance)
             control.override_status_bar(self._profile.status_bar_time)
             for locale in wanted:
                 self._capture_locale(directory, record, server, control, device, locale)
+        except (LiveError, SimulatorError) as error:
+            self._fail(directory, record, f"{ANY_LOCALE}/{device.slot}", error)
         finally:
             _restore(control, previous_appearance, booted_here)
+
+    def _dedicated(self, record: RunRecord, device: MediaDevice) -> SimulatorDevice:
+        """Resolve the slot's simulator; refuse a shared one or a switch within a run."""
+        resolved = self._inventory.resolve(device.simulator)
+        prefix = self._profile.dedicated_simulator_prefix
+        if not resolved.name.startswith(prefix):
+            raise LiveError(
+                f"simulator '{resolved.name}' is not dedicated to media (its name must start "
+                f"with '{prefix}'); installing would delete that simulator's app data"
+            )
+        used = record.simulators.setdefault(device.slot, resolved.udid)
+        if used != resolved.udid:
+            raise LiveError(f"this run used another simulator for {device.slot}; start a new run")
+        return resolved
+
+    def _fail(self, directory: Path, record: RunRecord, where: str, error: Exception) -> None:
+        record.failures.append(failure(where, error, directory))
+        save_run(directory, record)
+        AppLogger.error(record.failures[-1])
 
     def _pending(
         self, directory: Path, record: RunRecord, locale: MediaLocale, device: MediaDevice
     ) -> list[str]:
         """Scenes of one locale and slot without an intact receipt."""
-        pending = []
-        for scene in self._profile.scenes:
-            receipt = record.receipt(locale.store_locale, device.slot, scene.name)
-            path = capture_path(directory, locale.store_locale, device.slot, scene.name)
-            if receipt is None or not path.is_file() or file_sha256(path) != receipt.sha256:
-                pending.append(scene.name)
-        return pending
+        return [
+            scene.name
+            for scene in self._profile.scenes
+            if not shot_intact(directory, record, locale.store_locale, device.slot, scene.name)
+        ]
 
     def _capture_locale(
         self,
@@ -195,10 +202,9 @@ class MediaBatch:
                 )
                 save_run(directory, record)
                 AppLogger.info(f"captured {where}/{scene.name}")
-        except (LiveError, SimulatorError) as error:
-            record.failures.append(f"{where}/{scene_name}: {error}")
-            save_run(directory, record)
-            AppLogger.error(f"{where}/{scene_name} failed: {error}")
+        except (LiveError, SimulatorError, OSError) as error:
+            # OSError: an unreadable app frame or capture file; the shot is retried on resume.
+            self._fail(directory, record, f"{where}/{scene_name}", error)
         finally:
             session.stop()
 
@@ -228,6 +234,7 @@ class MediaBatch:
             width=size[0],
             height=size[1],
             frame_difference=capture.agreement.mean_difference,
+            frame_worst_cell=capture.agreement.worst_cell,
             matched_text=capture.matched_text,
             simulator=control.device.name,
             runtime=control.device.runtime_version,
@@ -237,6 +244,8 @@ class MediaBatch:
 
 def _restore(control: SimulatorDeviceControl, appearance: str, booted_here: bool) -> None:
     """Undo the batch's simulator changes; each step is attempted even if one fails."""
+    # simctl cannot read overrides back, so the status bar is cleared, not restored; the
+    # simulator is dedicated to media, so no one else's overrides are lost.
     steps: list[tuple[str, Callable[[], None]]] = [("status bar", control.clear_status_bar)]
     if appearance in ("light", "dark"):
         steps.append(("appearance", lambda: control.set_appearance(appearance)))

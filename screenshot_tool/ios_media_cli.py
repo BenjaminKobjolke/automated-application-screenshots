@@ -87,6 +87,8 @@ def _dispatch(args: argparse.Namespace, profile: MediaProfile) -> int:
         AppLogger.info(f"run {result.record.run_id}: {len(result.record.shots)} capture(s)")
         for failure in result.record.failures:
             AppLogger.error(failure)
+        if result.missing:
+            AppLogger.warning(f"{len(result.missing)} shot(s) still missing; resume with --resume")
         if args.command == "capture":
             return EXIT_OK if result.complete else EXIT_PROBLEMS
         return _check_and_review(profile, result.run_directory)

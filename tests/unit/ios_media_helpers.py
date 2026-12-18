@@ -17,6 +17,8 @@ from screenshot_tool.ios_simulator import SimulatorInventory
 
 BUNDLE_ID = "de.example.app"
 TEXT = {"en": ["Morning walk", "Today"], "de": ["Morgenspaziergang", "Heute"]}
+# Each screen looks different, as in a real app (a set refuses two identical images).
+SCREEN_COLORS = {"home": (20, 40, 60), "habit_edit": (60, 40, 20), "add_habit": (30, 90, 30)}
 
 
 def profile_data(**changes: object) -> dict:
@@ -30,6 +32,7 @@ def profile_data(**changes: object) -> dict:
         },
         "version": "1.0.0",
         "port": 8767,
+        "dedicated_simulator_prefix": "Media ",
         "locales": {
             "en-US": {"language": "en", "region": "en_US"},
             "de-DE": {"language": "de", "region": "de_DE"},
@@ -60,8 +63,11 @@ def write_profile(tmp_path: Path, data: dict | None = None) -> Path:
         "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
         "CFBundleShortVersionString": "1.0.0",
         "CFBundleVersion": "7",
+        "CFBundleExecutable": "Runner",
     }
     (bundle / "Info.plist").write_bytes(plistlib.dumps(plist))
+    if not (bundle / "Runner").exists():
+        (bundle / "Runner").write_bytes(b"build 1")
     path = tmp_path / "app" / "media_profile.json"
     path.write_text(json.dumps(data or profile_data()), encoding="utf-8")
     return path
@@ -97,7 +103,12 @@ class Harness:
     def _launch(self, call: list[str]) -> tuple[int, str, str]:
         language = call[call.index("-AppleLanguages") + 1].strip("()")
         visible = [text for text in TEXT[language] if text not in self.hidden]
-        app = FakeIosApp(self.servers[-1].port, visible_text=visible)
+        app = FakeIosApp(
+            self.servers[-1].port,
+            visible_text=visible,
+            screen_colors=SCREEN_COLORS,
+            display=self.simctl,
+        )
         self.apps.append(app)
         app.start()
         return 0, f"{BUNDLE_ID}: {os.getpid()}\n", ""

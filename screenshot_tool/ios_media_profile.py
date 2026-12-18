@@ -14,11 +14,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES
+from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES, STORE_LOCALES
 
 _SCENE_NAME = re.compile(r"^[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
-_STORE_LOCALE = re.compile(r"^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2})?$")
 _APPEARANCES = ("light", "dark")
+# The updater's sets.json schema: an app version, no path separators.
+_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,2}$")
 _KEYS = {
     "schema",
     "app",
@@ -28,6 +29,7 @@ _KEYS = {
     "appearance",
     "locales",
     "devices",
+    "dedicated_simulator_prefix",
     "scenes",
 }
 
@@ -79,6 +81,9 @@ class MediaProfile:
     connect_timeout: float
     version: str
     port: int
+    # Every batch uninstalls the app (and its data) on its simulators, so only simulators
+    # whose name starts with this prefix, created for media, are used.
+    dedicated_simulator_prefix: str
     status_bar_time: str
     appearance: str
     locales: tuple[MediaLocale, ...]
@@ -122,7 +127,8 @@ def load_profile(
         bundle_id=_text(app, "bundle_id", "app."),
         app_settings=_object(app, "app_settings", required=False),
         connect_timeout=_positive(app.get("connect_timeout", 240), "app.connect_timeout"),
-        version=_text(data, "version"),
+        version=_version(data.get("version")),
+        dedicated_simulator_prefix=_text(data, "dedicated_simulator_prefix"),
         port=_port(data.get("port")),
         status_bar_time=str(data.get("status_bar_time", "9:41")),
         appearance=_appearance(data.get("appearance", "light")),
@@ -138,8 +144,8 @@ def _locales(data: dict[str, Any]) -> tuple[MediaLocale, ...]:
         raise ProfileError("locales must name at least one App Store locale")
     locales = []
     for store_locale, launch in raw.items():
-        if not _STORE_LOCALE.match(store_locale):
-            raise ProfileError(f"locale {store_locale!r} is not a full App Store locale id")
+        if store_locale not in STORE_LOCALES:
+            raise ProfileError(f"locale {store_locale!r} is not an App Store Connect locale id")
         if not isinstance(launch, dict):
             raise ProfileError(f"locales.{store_locale} must be an object")
         where = f"locales.{store_locale}."
@@ -242,6 +248,12 @@ def _positive(value: Any, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
         raise ProfileError(f"{name} must be a positive number of seconds")
     return float(value)
+
+
+def _version(value: Any) -> str:
+    if not isinstance(value, str) or not _VERSION.match(value):
+        raise ProfileError("version must be an app version such as 1.0.0")
+    return value
 
 
 def _port(value: Any) -> int:

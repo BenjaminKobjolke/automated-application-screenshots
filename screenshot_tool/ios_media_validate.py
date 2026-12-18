@@ -2,7 +2,9 @@
 
 A run is exportable only when every locale x slot x scene has an intact receipt and the
 file still has that hash, is an opaque PNG of an accepted size for its slot, fits the
-size limit, and the run recorded no failures. Nothing here repairs files.
+size limit, and the run recorded no failures. All shots of one slot come from the
+simulator and app build the run recorded, and no two shots of one set are the same image
+(App Store Connect refuses a duplicate). Nothing here repairs files.
 """
 
 from __future__ import annotations
@@ -11,8 +13,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from .ios_media_capture import profile_sha256
 from .ios_media_profile import MediaProfile
+from .ios_media_resume import profile_sha256
 from .ios_media_run import CAPTURES_DIR, RunError, RunRecord, capture_path, file_sha256, load_run
 from .ios_media_slots import MAX_FILE_BYTES, size_fits
 
@@ -31,7 +33,9 @@ def validate_run(profile: MediaProfile, run_directory: Path) -> list[str]:
     expected: set[Path] = set()
     for device in profile.devices:
         sizes: set[tuple[int, int]] = set()
+        issues.extend(_device_agreement(record, device.slot))
         for locale in profile.locales:
+            issues.extend(_duplicates(record, locale.store_locale, device.slot))
             for scene in profile.scenes:
                 path = capture_path(run_directory, locale.store_locale, device.slot, scene.name)
                 expected.add(path)
@@ -77,6 +81,28 @@ def _check_shot(
     if size != (receipt.width, receipt.height):
         issues.append(f"{where}: size differs from its receipt")
     return size
+
+
+def _device_agreement(record: RunRecord, slot: str) -> list[str]:
+    """Shots of one slot must all come from one simulator (the run records its UDID)."""
+    receipts = [r for r in record.shots if r.slot == slot]
+    names = sorted({(r.simulator, r.runtime) for r in receipts})
+    issues = [f"{slot}: captured on several simulators {names}"] if len(names) > 1 else []
+    if receipts and slot not in record.simulators:
+        issues.append(f"{slot}: run does not record which simulator captured it")
+    return issues
+
+
+def _duplicates(record: RunRecord, locale: str, slot: str) -> list[str]:
+    seen: dict[str, str] = {}
+    issues = []
+    for receipt in record.shots:
+        if receipt.locale != locale or receipt.slot != slot:
+            continue
+        if receipt.sha256 in seen:
+            issues.append(f"{locale}/{slot}/{receipt.scene}: same image as {seen[receipt.sha256]}")
+        seen.setdefault(receipt.sha256, receipt.scene)
+    return issues
 
 
 def _stray_files(run_directory: Path, expected: set[Path]) -> list[str]:
