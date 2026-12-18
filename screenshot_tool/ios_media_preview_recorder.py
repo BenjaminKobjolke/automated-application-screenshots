@@ -103,7 +103,11 @@ class AppPreviewRecorder:
                 facts = simulator.facts
         finally:
             server.close()
-        check = encode_app_preview(folder / "raw.mov", wall, slot, folder / "app-preview.mp4")
+        last = profile.app_preview.steps[-1]
+        tail = last.seconds if last.action == "wait" else 0.0
+        check = encode_app_preview(
+            folder / "raw.mov", wall, slot, folder / "app-preview.mp4", still_tail=tail
+        )
         frames = extract_frames(
             folder / "app-preview.mp4", folder, profile.app_preview.poster_seconds
         )
@@ -160,7 +164,11 @@ class AppPreviewRecorder:
         try:
             session.show(SceneRequest("start", script.start, ()))
             if diagnostics is not None:
-                diagnostics.new_errors()  # start counting from the settled first screen
+                errors = diagnostics.new_errors()
+                if errors:  # an error on the first screen stays visible in the whole recording
+                    raise LiveError(
+                        f"the app reported errors before recording: {'; '.join(errors[:3])}"
+                    )
             recording.start()
             started = time.monotonic()
             for step in script.steps:

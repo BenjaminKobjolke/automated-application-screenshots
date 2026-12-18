@@ -42,9 +42,10 @@ SCRIPT = {
 }
 
 
-def moving_clip(path: Path, size: str, seconds: float = 2.0) -> Path:
+def moving_clip(path: Path, size: str, seconds: float = 16.0, rate: int = 4) -> Path:
+    """A raw recording; few frames per second, like simctl's change-driven recording."""
     ffmpeg.run(
-        ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate=20:duration={seconds}"]
+        ["-f", "lavfi", "-i", f"testsrc2=size={size}:rate={rate}:duration={seconds}"]
         + ["-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)]
     )
     return path
@@ -105,7 +106,7 @@ def test_a_smaller_recording_is_never_upscaled(tmp_path: Path):
 @needs_ffmpeg
 def test_validator_rejects_the_short_web_format_and_wrong_dimensions(tmp_path: Path):
     """The walkthrough's preview.mp4 (full-resolution, short, quiet) is no App Preview."""
-    clip = moving_clip(tmp_path / "web.mp4", "1206x2622", seconds=10.6)
+    clip = moving_clip(tmp_path / "web.mp4", "1206x2622", seconds=10.6, rate=20)
 
     issues = " | ".join(check_app_preview(clip, "APP_IPHONE_61").issues)
 
@@ -178,3 +179,61 @@ def test_cli_check_preview_reports_problems(tmp_path: Path):
     )  # fmt: skip
 
     assert code == ios_media_cli.EXIT_PROBLEMS
+
+
+@needs_ffmpeg
+def test_a_recording_that_lost_frames_is_not_padded(tmp_path: Path):
+    raw = moving_clip(tmp_path / "raw.mov", "1206x2622", seconds=5)
+
+    with pytest.raises(VideoError, match="frames were lost"):
+        encode_app_preview(raw, 16.0, "APP_IPHONE_61", tmp_path / "preview.mp4")
+    # The script's closing still screen explains a raw that ends early by that much.
+    check = encode_app_preview(raw, 16.0, "APP_IPHONE_61", tmp_path / "ok.mp4", still_tail=11.0)
+    assert check.ok, check.issues
+
+
+@needs_ffmpeg
+def test_a_different_device_class_is_not_cropped_to_fit(tmp_path: Path):
+    raw = moving_clip(tmp_path / "raw.mov", "2064x2752")  # iPad picture for an iPhone slot
+
+    with pytest.raises(VideoError, match="cropping"):
+        encode_app_preview(raw, 16.0, "APP_IPHONE_61", tmp_path / "preview.mp4")
+
+
+@needs_ffmpeg
+def test_validator_rejects_a_second_video_track(tmp_path: Path):
+    good = encode_app_preview(
+        moving_clip(tmp_path / "raw.mov", "1206x2622"), 16.0, "APP_IPHONE_61", tmp_path / "a.mp4"
+    )
+    assert good.ok
+    doubled = tmp_path / "doubled.mp4"
+    ffmpeg.run(
+        ["-i", str(tmp_path / "a.mp4"), "-map", "0", "-map", "0:v", "-c", "copy", str(doubled)]
+    )
+
+    issues = check_app_preview(doubled, "APP_IPHONE_61").issues
+
+    assert any("one video and one audio track" in issue for issue in issues)
+
+
+@needs_ffmpeg
+def test_recorder_fails_on_an_error_shown_before_recording(tmp_path: Path):
+    data = profile_data(app_preview=SCRIPT)
+    data["app"]["diagnostics_log"] = "diagnostics.log"
+    harness = Harness(tmp_path, data)
+    log = tmp_path / "container" / "diagnostics.log"
+    harness.simctl.handlers["get_app_container"] = lambda _c: (0, f"{log.parent}\n", "")
+    launch = harness.simctl.handlers["launch"]
+
+    def launch_with_error(call: list[str]) -> tuple[int, str, str]:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(
+            "2026-12-18T08:00:00Z fixture-start guest-v1\n"
+            "2026-12-18T08:00:01Z flutter-error A RenderFlex overflowed by 12 pixels\n"
+        )
+        return launch(call)
+
+    harness.simctl.handlers["launch"] = launch_with_error
+
+    with pytest.raises(LiveError, match="errors before recording"):
+        _recorder_for(harness, tmp_path, 16.0).record(harness.out, "APP_IPHONE_61", "en-US")

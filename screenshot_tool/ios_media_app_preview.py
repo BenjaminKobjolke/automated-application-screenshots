@@ -7,9 +7,12 @@ Level 4.0 with a 10-12 Mbps target and at most 30 fps; stereo AAC 256 kbps at 44
 48 kHz; .mov/.m4v/.mp4. Previews are optional for submission, and these checks do not
 prove Apple will accept a file: upload acceptance stays unverified.
 
-The encoder never stretches or upscales: it scales to cover the target and crops the
-few pixels of a slightly different aspect ratio from the centre. It never pads a short
-recording to reach the minimum: record a longer real interaction instead.
+The encoder never stretches or upscales: it scales to cover the target and crops at most
+2 % from the centre (a slightly different aspect ratio); a source that needs more is
+refused. It never pads a short recording to reach the minimum, and refuses a raw file
+whose frames end earlier than the script's closing still screen explains: record a longer
+real interaction instead. Only the H.264 path is produced and accepted; Apple also takes
+ProRes 422 HQ, which this tool neither writes nor validates.
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ AUDIO_BITRATE = 256_000
 AUDIO_RATES = (44_100, 48_000)
 H264_MAX_LEVEL = 40  # ffprobe reports level 4.0 as 40
 _DURATION_SLACK = 0.05
+MAX_CROP = 0.02  # at most 2 % of the picture is cropped to reach the aspect ratio
+TAIL_SLACK = 1.0  # seconds of the final animation after the last scripted step
 
 
 @dataclass(frozen=True)
@@ -56,8 +61,16 @@ class PreviewCheck:
         return not self.issues
 
 
-def encode_app_preview(raw: Path, wall_seconds: float, slot: str, target: Path) -> PreviewCheck:
-    """Encode ``raw`` (variable frame rate, as simctl records) into an App Preview candidate."""
+def encode_app_preview(
+    raw: Path, wall_seconds: float, slot: str, target: Path, still_tail: float = 0.0
+) -> PreviewCheck:
+    """Encode ``raw`` (variable frame rate, as simctl records) into an App Preview candidate.
+
+    simctl writes a frame only when the display changes, so a raw file legitimately ends
+    up to ``still_tail`` seconds (the script's closing wait) before the wall-clock end;
+    that still screen is held. A raw that ends earlier than that lost frames, and holding
+    its last frame would be padding, so it is refused.
+    """
     if slot not in PREVIEW_SIZES:
         raise VideoError(f"no App Preview size for {slot}")
     if not MIN_SECONDS <= wall_seconds <= MAX_SECONDS:
@@ -66,10 +79,23 @@ def encode_app_preview(raw: Path, wall_seconds: float, slot: str, target: Path) 
             f"{MIN_SECONDS:.0f}-{MAX_SECONDS:.0f} s of real interaction (nothing is padded)"
         )
     width, height = PREVIEW_SIZES[slot]
-    source = _streams(raw)["video"]
+    streams = _streams(raw)
+    source = streams["video"]
     if int(source["width"]) < width or int(source["height"]) < height:
         raise VideoError(
             f"{source['width']}x{source['height']} is smaller than {width}x{height}; not upscaled"
+        )
+    crop = abs(int(source["width"]) / int(source["height"]) - width / height) / (width / height)
+    if crop > MAX_CROP:
+        raise VideoError(
+            f"{source['width']}x{source['height']} would lose {crop:.0%} to cropping for "
+            f"{width}x{height}; record on a simulator of the slot's device class"
+        )
+    recorded = float(streams["format"].get("duration") or 0)
+    if recorded < wall_seconds - still_tail - TAIL_SLACK:
+        raise VideoError(
+            f"the recording holds {recorded:.1f} s of frames for {wall_seconds:.1f} s of "
+            "interaction; frames were lost and are not padded"
         )
     picture = (
         f"tpad=stop_mode=clone:stop_duration={wall_seconds:.3f},fps={MAX_FPS},"
@@ -132,9 +158,7 @@ def check_app_preview(path: Path, slot: str) -> PreviewCheck:
             "bitrate": int(audio.get("bit_rate") or 0),
         },
     }
-    issues = []
-    if facts["container"] not in (".mov", ".m4v", ".mp4"):
-        issues.append(f"container {facts['container']} is not .mov, .m4v or .mp4")
+    issues = _layout_issues(streams["counts"], facts["container"])
     if (facts["width"], facts["height"]) != (width, height):
         issues.append(f"{facts['width']}x{facts['height']} is not {width}x{height} for {slot}")
     if facts["codec"] != "h264" or facts["profile"] not in ("High", "Main", "Constrained Baseline"):
@@ -153,6 +177,15 @@ def check_app_preview(path: Path, slot: str) -> PreviewCheck:
         issues.append(f"video bitrate {bitrate / 1e6:.1f} Mbps is outside the 10-12 Mbps target")
     issues += _audio_issues(facts["audio"])
     return PreviewCheck(facts, tuple(issues))
+
+
+def _layout_issues(counts: dict[str, Any], container: str) -> list[str]:
+    issues = []
+    if counts != {"video": 1, "audio": 1}:
+        issues.append(f"streams {counts}: an App Preview has one video and one audio track")
+    if container not in (".mov", ".m4v", ".mp4"):
+        issues.append(f"container {container} is not .mov, .m4v or .mp4")
+    return issues
 
 
 def extract_frames(path: Path, folder: Path, poster_seconds: float) -> dict[str, str]:
@@ -215,10 +248,14 @@ def _streams(path: Path) -> dict[str, dict[str, Any]]:
         raise VideoError(f"ffprobe could not read {path.name}: {result.stderr.strip()[-200:]}")
     data = json.loads(result.stdout)
     found: dict[str, dict[str, Any]] = {"format": data.get("format", {})}
+    counts = {"video": 0, "audio": 0}
     for stream in data.get("streams", []):
         kind = stream.get("codec_type")
+        if kind in counts:
+            counts[kind] += 1
         if kind in ("video", "audio") and kind not in found:
             found[kind] = stream
+    found["counts"] = counts
     if "video" not in found:
         raise VideoError(f"{path.name} has no video stream")
     return found
