@@ -4,10 +4,12 @@ import subprocess
 import sys
 
 import psutil
+import pytest
 
 from screenshot_tool import fancyzones
 
 
+@pytest.mark.windows  # restarts with subprocess.DETACHED_PROCESS
 def test_pause_restarts_a_stopped_process(monkeypatch):
     original = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     restarted = []

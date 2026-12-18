@@ -1,18 +1,6 @@
 """Keep machine-wide emulator reservations isolated in unit tests."""
 
-import os
-
 import pytest
-
-
-def pytest_collection_modifyitems(items):
-    """Windows-only checks are reported as not run elsewhere, never counted as passing."""
-    if os.name == "nt":
-        return
-    reason = "Windows-only behaviour: not run on this platform (unverified here)"
-    for item in items:
-        if item.get_closest_marker("windows"):
-            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture(autouse=True)
