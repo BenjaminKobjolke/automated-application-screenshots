@@ -64,9 +64,9 @@ The checks used the prepared `apple-updater` at updater `7569d45`, with the app'
 
 | Repository | Branch | Head |
 |---|---|---|
-| automated-application-screenshots | feat/ios-media-tooling | see `git log -1` (after a4c5bd1, docs) |
-| turbo-habits-app (worktree `turbo-habits-app-media`) | feat/ios-media-tooling | 770ce34d |
-| GPT-json-translator | feat/exact-locales | e867fb8 |
+| automated-application-screenshots | feat/ios-media-tooling | see `git log -1` (after 3eae34c, docs) |
+| turbo-habits-app (worktree `turbo-habits-app-media`) | feat/ios-media-tooling | b2faf34b |
+| GPT-json-translator | feat/exact-locales | 0c1f30f |
 
 The candidate was captured with tool 56992ac and app source 2bf16eb0. Later commits change
 restore, locking, verification and App Preview checks only, not how screenshots are made.
@@ -88,14 +88,53 @@ restore, locking, verification and App Preview checks only, not how screenshots 
 - **Network** (`evidence/m2/network/SUMMARY.md`), across startup, background, foreground and relaunch:
   - no `network-refused` and no URL-session task, `nw_connection` or TLS;
   - guest API calls are rejected in the app before any transport;
-  - one redacted name lookup per launch, not attributed.
-- **Xcode config:** the build holds a lock. A killed build is recovered only while the config
-  still targets the fixture.
+  - one name lookup per launch, now attributed: the Google Mobile Ads SDK's reachability
+    probe for `www.google.com` (`evidence/m2/network-attribution/SUMMARY.md`). No connection
+    follows, and the app process holds only loopback sockets. OneSignal is never initialised
+    by the fixture. Removing the lookup needs a fixture without the ads plugin, which is the
+    owner's decision.
+- **Xcode config:** the build holds a kernel flock (`build/ios_store_media/launcher.lock`).
+  Build helpers don't inherit it. A killed build's config is recovered only under that lock
+  and only while the config still targets the fixture.
 
 ## Owner review items found (app code unchanged)
 
-- In German, the semantics labels "Dismiss" and "Tab 1 of 2" stay English (VoiceOver only).
-- "Ziel 1 Wochen in Folge" is the wrong plural.
-- A future day can be checked off.
-- "Add Habit" shows "Suggestions could not be loaded" offline.
-- The "Eintragen" tab clipping is a scroll affordance and needs review.
+These were reported to the updater session; status after its fixes:
+
+- German semantics labels ("Dismiss", "Tab 1 of 2"): fixed on release 73d1678c, and again
+  for runtime switches in c72bfb8a. The German previews from the combined build tap
+  "Schließen".
+- "1 Wochen" / "1 weeks": fixed (d50f3829). The combined previews read "1 Woche" / "1 week".
+- Future day can be checked off: fixed (73d1678c, 0260ea03). Seen only in a probe, never in
+  an export.
+- "Suggestions could not be loaded": correction, it is not on Add Habit. It is the onboarding
+  "Choose a habit area" screen, which no scene opens. No screenshot, preview or walkthrough
+  frame shows it.
+- The "Eintragen" tab is an intended scrollable tab bar (app 82fc1d9a). How to frame it is
+  still the owner's call.
+
+## Final pass: combined app (2026-12-18)
+
+- The combined commit is `e44869bf` (tree d5b9722c). It is unreferenced, with parents media
+  74485f0c and release 73d1678c, checked out detached at `build/combined-wt` in the media
+  worktree. No branch was created or merged.
+- Full run `build/ios_store_media/combined/runs/20261218T200503Z-73db`, exported to
+  `combined/candidates/20261218T200503Z-73db`:
+  - the 12 stills are byte-identical to candidate cea4;
+  - mediaDigest `75dda681b663c50b134e5197c85b0d14d98bab27d75e0428c1a69292e1067fb9`, unchanged;
+  - verify passes.
+  The candidate and digest above therefore stay valid for the combined app.
+- The App Previews were re-recorded from the combined build, all four passing the local
+  checks:
+  - iPhone en `combined/app-previews/20261218T201315Z-e2fe`
+  - iPhone de `20261218T201604Z-4eaf`
+  - iPad en `20261218T201836Z-89c9`
+  - iPad de `20261218T202115Z-7309`
+  These supersede the four earlier ones, whose dialog showed "1 weeks" / "1 Wochen".
+- Release 389acccf, the later head, merges cleanly with media 0f4ac574 (tree 8b95d7f2) and
+  changes none of the captured screens. The updater session confirmed the trees on its side
+  and runs its own combined verification.
+- Coverage outside the candidate is in `build/ios_store_media/coverage/SUMMARY.md`:
+  - Pro Max on iOS 26.3: 6 shots, validated;
+  - iOS 16.4: the app runs, but simctl status-bar overrides are not drawn there;
+  - iPhone SE: the layout holds.

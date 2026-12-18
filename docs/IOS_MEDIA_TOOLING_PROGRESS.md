@@ -256,3 +256,136 @@ Chronology above is unchanged; this section records the M2 follow-up.
 - Evidence: app worktree `build/ios_store_media/candidates/20261218T181731Z-cea4/evidence/`,
   `build/ios_store_media/evidence/m2/` (release inventory, network), `build/ios_store_media/
   app-previews/`; integration note `docs/IOS_MEDIA_INTEGRATION_NOTE.md`.
+
+## Final targeted pass (2026-12-18, after the M2 report)
+
+The chronology above is unchanged.
+
+### Corrections
+
+- Line "a scoped `capture` exits 1 while shots elsewhere are missing (M8)" is history. Since
+  M2.5 a partial run exits 3, and exit 1 means a capture failed. The app runbook said 1 and
+  now says 3.
+- The integration note wrongly placed "Suggestions could not be loaded" on Add Habit. The
+  message is the onboarding "Choose a habit area" screen. No scene opens that screen, and none
+  of the 12 screenshots or of the App Preview and walkthrough frames (sampled every 2 s)
+  shows it. So no fixture change and no regeneration were needed.
+
+### Network
+
+- The redacted name lookup is the Google Mobile Ads SDK's reachability probe for
+  `www.google.com`. It is statically linked in `Runner.debug.dylib`, runs once per launch,
+  and is followed by CoreTelephony queries.
+- No connection follows. Host `lsof` of the app process shows only loopback sockets: the VM
+  service and the connector at 127.0.0.1:8767.
+- OneSignal is never initialised by the fixture entry, and the private log has no OneSignal
+  entry.
+- A native outbound block would need machine-wide changes, so it was not made. Removing the
+  lookup needs a fixture without the ads plugin, which is the app owner's decision.
+- Evidence: `build/ios_store_media/evidence/m2/network-attribution/`.
+
+### Documented commands
+
+All documented commands were run from `env -i` with only the prepared PATH:
+- setup, check-config, doctor, plan, validate, review, verify, check-preview;
+- build, scoped capture (exit 3), resume (exit 0), export, verify;
+- walkthrough record, App Preview record;
+- icon inspect, export and import dry run;
+- updater lint and simulate.
+
+The icon tool now runs with the tool venv's interpreter, which has Pillow. `inspect`
+exits 1 while it reports a problem.
+
+### Combined app
+
+- The combined commit is e44869bf (tree d5b9722c). It is unreferenced, with parents media
+  74485f0c and release 73d1678c, in a detached temporary worktree under the media worktree's
+  ignored `build/`. No branch was created or merged.
+- Build, check-config, the full run (`combined/runs/20261218T200503Z-73db`), export and
+  verify all pass.
+- The 12 stills are byte-identical to candidate cea4: mediaDigest `75dda681…67fb9`, unchanged.
+- The four App Previews were re-recorded from it (`combined/app-previews/`). All pass, and the
+  dialog now reads "1 week" / "1 Woche".
+- German Material labels changed with the updater's localisation fix ("Schließen" for a
+  dialog's ×). The preview script gained per-locale tap indexes (tool 5d19e6a, profile
+  74485f0c).
+- The updater's later head 389acccf merges cleanly with mine and changes no scene. It
+  confirmed the combined trees on its side.
+
+### Coverage
+
+- Pro Max on iOS 26.3: 6 shots, validated.
+- iPhone 14 Pro on iOS 16.4: 6 shots, validated. Its status-bar overrides are accepted but
+  not drawn, which is now documented.
+- iPhone SE: a small-screen probe; the layout holds.
+- Rotation was not exercised, because simctl cannot rotate.
+- None of these are in a candidate. Evidence: `build/ios_store_media/coverage/SUMMARY.md`.
+
+### Draft checks
+
+The offline en→de draft check on the app's real strings passes, and a broken copy is
+rejected. Evidence: `build/ios_store_media/evidence/m2/translation/`.
+
+### Review
+
+The final fixes went to a fresh Opus 5.5 medium review: 2 important and 9 minor findings.
+
+Fixed:
+- **Launcher lock.** It is now a kernel flock. Recovery runs only under it, build helpers
+  don't inherit it, and a second build waits 10 s (app 1756a04b, b2faf34b). This fixes two
+  takeover races and pid reuse.
+- **Resume binding.** An unverified revision never matches itself on resume. The dirty hash
+  ignores the branch line (tool 4848760).
+- **Killed runs.** A boot by a killed run is remembered, so the next run shuts the simulator
+  down (4848760, cb86c8d).
+- **Icon recovery.** A catalog edit made after a kill that came before any swap is kept (app
+  0f4ac574).
+- **Translator.** `%%` is a percent sign, and only `'{'`, `'}'` and `''` are ICU quoting.
+  French `l'{name}` is plain text (translator d49935b, 0c1f30f).
+- **Documentation.** The lock folder must be shared.
+
+Challenged: resume on a later day stays refused. The app's content is relative to today, so
+a run must not mix days.
+
+Then a fresh recheck, also Opus 5.5 medium, of those fixes found:
+- 1 medium: lock inheritance by build helpers. Fixed, with a test using a lingering helper.
+- 1 medium: French elision. Fixed.
+- 3 low issues. Fixed.
+
+### Suites
+
+| Suite | Result |
+|---|---|
+| tool unit | 1136 passed, 6 not run (Windows-only and a batch file) |
+| tool integration | 85 passed, 10 skipped, 8 failed |
+| app tools (launcher, icon, icon recovery) | 36 passed |
+| translator | 80 passed |
+
+The integration failures are not caused by this branch:
+- `test_fancyzones_pause` uses Windows `DETACHED_PROCESS`. It is now marked Windows-only, and
+  the marker hook covers the integration folder.
+- The other 7 are Android owned-emulator lifecycle tests. They end with
+  `shutdown_unconfirmed` (3 fail deterministically, others vary with load) on this Mac,
+  which has no Android SDK.
+- This branch changes none of their code.
+- The merge base cannot be imported on macOS (it needs `pyautogui`), so these tests never ran
+  here before.
+- They are recorded, not skipped.
+
+The full `pytest` from the repository root stops at collection, because two test files share
+the basename `test_android_document_picker.py`. That is pre-existing; run `tests/unit` and
+`tests/integration` separately.
+
+### Final heads (nothing pushed or merged)
+
+| Repository | Head |
+|---|---|
+| tool | this commit, after 3eae34c |
+| app media | b2faf34b |
+| translator | 0c1f30f |
+| updater app (read-only) | 389acccf |
+
+### Simulators
+
+All the "GoRabbits Media" simulators are shut down. Two were created for coverage: "iPhone 14
+Pro (iOS 16.4)" and "iPhone SE (3rd generation)".

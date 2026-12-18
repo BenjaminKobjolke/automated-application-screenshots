@@ -94,7 +94,8 @@ language/region, then set the profile's appearance and `content_size`. Per local
 simulator's system language and region to the store locale and reboot it when they change
 (the status bar's date and 12/24-hour clock follow the system locale, and only a full reboot
 applies the hour format), then the status bar (`9:41` on the run's date, 100 % charged, full
-Wi-Fi and cellular bars); terminate, uninstall, install, launch with the locale arguments, wait
+Wi-Fi and cellular bars; with Xcode 26.2 the iOS 16.4 runtime accepts and lists the override
+but does not draw it, so check the status bar in the gallery on an older runtime); terminate, uninstall, install, launch with the locale arguments, wait
 for the app to connect and for its diagnostics log to show `fixture-start <fixture_revision>`.
 Per scene:
 
