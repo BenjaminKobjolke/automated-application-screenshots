@@ -44,7 +44,13 @@ To provision the same target on another capture host, install the Android 36 Goo
 
 The new AVD measured 16,337,876 KiB total `/data`, with 15,425,312 KiB free before install and 14,061,276 KiB free after Media File Explorer installed. The first live-start lost its app connection while waiting for `reset_done` (`WinError 10053`) after 1,038 seconds, so it produced no screenshot. On a follow-up run, live-start succeeded in 92.87 seconds. The first browser shot showed the app's storage-permission prompt; after granting `MANAGE_EXTERNAL_STORAGE` on this new AVD, the named `browser` capture succeeded and showed the Storage browser with Android protected folders and Internal Storage. At capture startup `/data` had 14,058,268 KiB free. Live-stop succeeded, `stay_on_while_plugged_in` returned to its baseline value of `15`, reverse mappings remained empty, the new emulator was shut down with its app data retained, and ports 8767/8768 were clear. The original `Pixel_9` pointer and config hashes still match the recorded preflight values.
 
-Persistent Media File Explorer selection remains in linked todo #20264. Until that consumer change is implemented and this AVD is provisioned on the capture host, its normal config continues to select `Pixel_9` through `live.avd` and `live.devices.phone`; the tablet mapping remains `Pixel_Tablet`.
+The permanent Media File Explorer selection change was completed in linked todo #20264: the normal phone mapping uses `Pixel_9_Capture_16G`, while the tablet mapping remains `Pixel_Tablet`. The AVD is machine-local and must be provisioned on each capture host.
+
+## #20433 16 GiB phone capture attempt (2026-12-17)
+
+The configured phone selected `Pixel_9_Capture_16G` as `emulator-5556`. Its `/data/user/0` mount measured 16,337,876 KiB total and 11,377,748 KiB available. The app package was installed, `MANAGE_EXTERNAL_STORAGE` was already allowed, live-start succeeded in 72.6 seconds, and the screen registry listed `browser` as the main folder browser. Both named browser requests returned success, but both images showed `live_long_grid` with “No folders or files found” instead of the planned Storage roots view with Android protected folders and Internal Storage. They are retained with the attempt diagnostics and are not presented as valid captures.
+
+The recovery request followed verified sleep (`mWakefulness=Asleep`, `SCREEN_STATE_OFF`). Cleanup succeeded: live-stop returned `stopped:true`, stay-on remained `15`, reverse mappings remained empty, the owned AVD was shut down, no session reservation or listener remained, and only the pre-existing `Pixel_9_Isolated` device remained online. Detailed diagnostics are under `tickets/20433/work/run-20261217-2335-codex/`.
 
 ## Run and send commands
 
