@@ -79,6 +79,7 @@ class MediaBatch:
         self._inventory = inventory
         self._server_factory = server_factory
         self._today = today
+        self._run_day = today
 
     def capture(
         self,
@@ -94,12 +95,15 @@ class MediaBatch:
             app_build = read_app_bundle(self._profile.app_bundle).identity
         except AppBundleError as error:
             raise LiveError(f"app bundle: {error}; build the app first") from error
+        # One date for the whole run, even one that crosses midnight: it is recorded.
+        day = self._today()
+        self._run_day = lambda: day
         environment = run_environment(
             self._profile.source,
             TOOL_DIRECTORY,
             self._profile.fixture_revision,
             self._profile.app_settings,
-            display_facts(self._profile, self._today()),
+            display_facts(self._profile, day),
         )
         try:
             # Before anything is installed: a busy port would make every launch fail.
@@ -145,7 +149,7 @@ class MediaBatch:
                 device,
                 f"store media run {record.run_id}",
                 record.simulators.get(device.slot),
-                self._today,
+                self._run_day,
             ) as simulator:
                 self._bind(directory, record, device, simulator)
                 for locale in wanted:

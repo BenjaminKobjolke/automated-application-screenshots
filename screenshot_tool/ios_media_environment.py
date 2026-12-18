@@ -1,7 +1,8 @@
 """What a store-media run was made with, so a resume cannot mix different conditions.
 
-Recorded once per run: the tool's and the app source's revisions (with a ``+dirty`` mark
-for uncommitted changes), the Xcode version, the fixture revision, the app settings and
+Recorded once per run: the tool's and the app source's revisions (``<commit>``, or
+``<commit>+dirty-<hash>`` where the hash covers the uncommitted diff and the untracked
+files' names and bytes, so further edits before a resume are a different environment), the Xcode version, the fixture revision, the app settings and
 what the display shows (appearance, Dynamic Type, status bar date and time). Per slot:
 the simulator's model, iOS version and runtime build. No machine paths, account names
 or device names beyond the dedicated simulator's own name.
@@ -12,6 +13,7 @@ The app build itself is bound separately (``ios_app_bundle``).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from collections.abc import Callable, Mapping
@@ -35,14 +37,28 @@ def run_command(args: list[str]) -> str:
 
 
 def source_revision(directory: Path, command: Command = run_command) -> str:
-    """``<commit>`` or ``<commit>+dirty`` of the Git checkout holding ``directory``."""
-    head = command(["git", "-C", str(directory), "rev-parse", "HEAD"]).strip()
+    """``<commit>`` or ``<commit>+dirty-<hash>`` of the Git checkout holding ``directory``."""
+    git = ["git", "-C", str(directory)]
+    head = command([*git, "rev-parse", "HEAD"]).strip()
     if not head:
         return UNKNOWN
-    changes = command(
-        ["git", "-C", str(directory), "status", "--porcelain", "--untracked-files=no"]
+    diff = command([*git, "diff", "HEAD", "--binary"])
+    untracked = sorted(
+        name
+        for name in command([*git, "ls-files", "--others", "--exclude-standard"]).split("\n")
+        if name
     )
-    return f"{head}+dirty" if changes.strip() else head
+    if not diff and not untracked:
+        return head
+    digest = hashlib.sha256(diff.encode("utf-8", "surrogateescape"))
+    top = Path(command([*git, "rev-parse", "--show-toplevel"]).strip() or directory)
+    for name in untracked:
+        digest.update(b"\0" + name.encode("utf-8") + b"\0")
+        try:
+            digest.update((top / name).read_bytes())
+        except OSError:
+            digest.update(b"<unreadable>")
+    return f"{head}+dirty-{digest.hexdigest()[:12]}"
 
 
 def xcode_version(command: Command = run_command) -> str:

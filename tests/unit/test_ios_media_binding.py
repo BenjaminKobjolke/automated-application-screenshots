@@ -1,0 +1,67 @@
+"""The run environment binds uncommitted work, and a run keeps one status-bar date."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from ios_media_helpers import Harness
+
+from screenshot_tool.ios_media_capture import MediaBatch
+from screenshot_tool.ios_media_environment import source_revision
+from screenshot_tool.ios_simulator import SimulatorInventory
+
+
+def _git(directory: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(directory), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def checkout(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "tool.py").write_text("one\n")
+    _git(repo, "add", "tool.py")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+    return repo
+
+
+def test_a_clean_checkout_is_its_commit(checkout: Path):
+    assert "+" not in source_revision(checkout)
+
+
+def test_each_further_uncommitted_edit_is_a_different_environment(checkout: Path):
+    (checkout / "tool.py").write_text("two\n")
+    first = source_revision(checkout)
+    (checkout / "tool.py").write_text("three\n")
+    second = source_revision(checkout)
+
+    assert "+dirty-" in first and "+dirty-" in second and first != second
+
+
+def test_untracked_files_and_their_bytes_count(checkout: Path):
+    (checkout / "new.py").write_text("a\n")
+    first = source_revision(checkout)
+    (checkout / "new.py").write_text("b\n")
+
+    assert "+dirty-" in first and source_revision(checkout) != first
+
+
+def test_a_run_that_crosses_midnight_keeps_its_recorded_date(tmp_path: Path):
+    harness = Harness(tmp_path)
+    days = iter(date(2026, 12, 18) + timedelta(days=n) for n in range(100))
+    batch = MediaBatch(
+        harness.profile(), SimulatorInventory(harness.simctl), harness._server, lambda: next(days)
+    )
+
+    result = batch.capture(harness.out)
+
+    recorded = json.loads((result.run_directory / "run.json").read_text())
+    assert recorded["environment"]["status_bar"]["date"] == "2026-12-18"
+    overrides = [c for c in harness.calls("status_bar") if c[-1] != "clear"]
+    instants = {c[c.index("--time") + 1][:10] for c in overrides}
+    assert len(overrides) >= 2 and len(instants) == 1
