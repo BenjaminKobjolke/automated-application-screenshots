@@ -64,6 +64,13 @@ def test_a_subfolder_caller_sees_every_untracked_edit_in_the_repository(checkout
     assert len({first, second, source_revision(sub)}) == 3
 
 
+def test_a_failing_git_status_is_never_reported_clean(checkout: Path):
+    def command(args: list[str]) -> str:
+        return "abc123\n" if "rev-parse" in args else ""
+
+    assert source_revision(checkout, command) == "abc123+unverified"
+
+
 def test_a_latin1_change_does_not_stop_a_run(checkout: Path):
     (checkout / "tool.py").write_bytes(b"caf\xe9\n")
 

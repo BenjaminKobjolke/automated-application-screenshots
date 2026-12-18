@@ -123,3 +123,32 @@ def test_the_deadline_waits_until_every_restore_step_ran(tmp_path: Path):
 
     assert blocked == [True]
     assert signal.SIGALRM not in signal.pthread_sigmask(signal.SIG_BLOCK, set())
+
+
+def test_a_deadline_during_restore_still_clears_the_saved_state(tmp_path: Path):
+    import signal
+
+    harness = Harness(tmp_path)
+    answer = harness.simctl.answer_default
+
+    def status_bar(call):
+        if call[-1] == "clear":
+            signal.raise_signal(signal.SIGALRM)  # held back until restore is done
+        return answer(call)
+
+    class Fired(BaseException):
+        pass
+
+    def on_alarm(_signum, _frame):
+        raise Fired
+
+    previous = signal.signal(signal.SIGALRM, on_alarm)
+    try:
+        harness.simctl.handlers["status_bar"] = status_bar
+        with pytest.raises(Fired):
+            harness.batch().capture(harness.out)
+    finally:
+        signal.signal(signal.SIGALRM, previous)
+
+    assert not _state_file(tmp_path).exists()
+    assert harness.simctl.global_defaults == ORIGINAL

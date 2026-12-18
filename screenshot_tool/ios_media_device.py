@@ -128,7 +128,7 @@ class MediaDisplay:
             steps: list[tuple[str, Callable[[], None]]] = (
                 [("shutdown", control.shutdown)] if booted_here else []
             )
-            self._run_steps(steps)
+            self._run_steps(steps, None)
             return
         steps = [
             ("boot", lambda: control.ensure_booted(self._boot_timeout)),
@@ -149,25 +149,25 @@ class MediaDisplay:
                 steps.append(("reboot", lambda: control.reboot(self._boot_timeout)))
         if booted_here:
             steps.append(("shutdown", control.shutdown))
-        if self._run_steps(steps) and self._state_file is not None:
-            self._state_file.unlink(missing_ok=True)
+        self._run_steps(steps, self._state_file)
 
     @staticmethod
-    def _run_steps(steps: list[tuple[str, Callable[[], None]]]) -> bool:
-        """Run every step; True when all succeeded. An interruption is re-raised at the end.
+    def _run_steps(steps: list[tuple[str, Callable[[], None]]], state: Path | None) -> None:
+        """Run every step; delete ``state`` when all succeeded; re-raise an interruption last.
 
-        The deadline's SIGALRM is held back until every step ran (each simctl call has its
-        own timeout); a pending alarm fires once the mask is lifted.
+        The deadline's SIGALRM is held back until all of that is done (each simctl call has
+        its own timeout); a pending alarm fires once the previous mask is back.
         """
-        masked = _block_alarm()
+        previous = _block_alarm()
         try:
             failed, interrupted = _each_step(steps)
+            if not failed and state is not None:
+                state.unlink(missing_ok=True)
         finally:
-            if masked:
-                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+            if previous is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         if interrupted is not None:
             raise interrupted
-        return not failed
 
     def _store_state(self) -> None:
         if self._state_file is None:
@@ -202,11 +202,11 @@ class MediaDisplay:
             ) from error
 
 
-def _block_alarm() -> bool:
+def _block_alarm() -> set[int | signal.Signals] | None:
+    """Block SIGALRM (main thread only); the mask before, to put back."""
     if threading.current_thread() is not threading.main_thread():
-        return False
-    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
-    return True
+        return None
+    return signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
 
 
 def _each_step(steps: list[tuple[str, Callable[[], None]]]) -> tuple[bool, BaseException | None]:

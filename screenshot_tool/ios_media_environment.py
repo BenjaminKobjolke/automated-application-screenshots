@@ -48,8 +48,11 @@ def source_revision(directory: Path, command: Command = run_command) -> str:
     head = command([*git, "rev-parse", "HEAD"]).strip()
     if not head:
         return UNKNOWN
-    status = command([*git, "status", "--porcelain", "--untracked-files=all", ":/"])
+    # --branch always prints a "## " line, so empty output means git failed: not clean.
+    status = command([*git, "status", "--porcelain", "--branch", "--untracked-files=all", ":/"])
     if not status.strip():
+        return f"{head}+unverified"
+    if all(line.startswith("## ") for line in status.splitlines() if line):
         return head
     diff = command([*git, "diff", "HEAD", "--binary"])
     listing = command(
