@@ -20,6 +20,7 @@ dependencies = [
 
 [project.scripts]
 screenshot-tool = "screenshot_tool.main:main"
+screenshot-ios-media = "screenshot_tool.ios_media_cli:main"
 
 [build-system]
 requires = ["hatchling"]
