@@ -56,6 +56,32 @@ node 20.17 (nvm).
 - `--mask=ignored` gives the full rectangular display (no device-corner mask) as RGBA with alpha
   255 everywhere; captures are converted to RGB and refused when any pixel is not opaque.
 
+- Full matrix (run 20261218T154311Z-c652, app 1.0.0 (726)): 12/12 shots, validation passed;
+  frame mean difference 0.19–1.98, worst cell 3–9 (limits 12 / 40). Inspected by eye: correct
+  screens and copy in both languages. Owner review notes: iPad status-bar date stays English
+  ("Fri 18. Dec", simctl cannot override the date); iPadOS 26 draws a window-resize grip in the
+  bottom-right corner; the German tab "Eintragen" is cut at the edge of the scrolling tab bar
+  (real app layout).
+- Updater consumer (its `.venv/bin/apple-updater`, offline): `lint --media` ok (4 sets × 3);
+  `store simulate --fixture first-release` planned, no blockers, required screenshots complete,
+  `rerunMediaChanges` 0, unchanged rerun 0. Negative cases refused with exit 2: missing file,
+  `de-AT`, unknown display type, duplicate image. A one-pixel change and an order-only swap each
+  changed only that set's plan. Framed `gr-media-digest-1`
+  `0d0b0e4057781f1d8989087ea475f2fc609f49b6a42da7f7d45c2ee3883ea357`, computed independently by
+  both sessions. Candidate only: no owner approval recorded.
+- Walkthrough video (de-DE, iPhone, dwell 3 s): raw simctl file 7.67 s (ends at the last screen
+  change) for 10.58 s of wall clock; preview 10.6 s, 1206×2622, H.264 30 fps + AAC; web-720 and
+  web-480 written; frames show the three German scenes.
+- Live iteration on the dedicated iPhone: `--live-start` (168 s) → screens → shot home → reload →
+  shot habit_edit → read_text → reset → shot add_habit → shot current → `full` refused → stop.
+  The first attempt found that detached sessions dropped `live.simulator` (fixed, ab742a8).
+  `flutter run` leaves `Generated.xcconfig` on the fixture; restored with `--config-only`.
+- Icon round trip in the worktree with the real `flutter_launcher_icons`: `regenerate` changed
+  nothing (deterministic); fixture art import changed only the iOS source and 25 catalog files;
+  importing the exported original back (`--allow-smooth`) left the repository byte-identical.
+- Translator `--plan` on the app strings (no key, nothing written): found German
+  `feed.this_period` filed under the wrong key; fixed (bd05549b), en/de now 1631/1631 keys.
+
 ## Decisions
 
 1. Capture route: live-protocol navigation (`navigate` + app `settings`) → `read_text`
@@ -64,16 +90,54 @@ node 20.17 (nvm).
    working (pushing a new pin is not allowed here).
 2. GoRabbits `navigate` re-runs `onPrepare(settings)`; guest fixture needs
    `{"keep_session": "true"}` with every navigate, otherwise it demands a demo token.
-3. Statistics scene: the `statistics` route ("Feedback and Statistics" hub) is reachable and
-   real in guest mode and is used as scene 3 (assert "Lists statistics"). Its data sub-screens
-   (list, week, day statistics, habit statistics/history tabs) are server-only
-   (`/lists/{id}/statistics`, `/statistics/week`, `/habits/{id}/statistics`); showing them
-   offline would need a signed-in fixture with fabricated server responses, which would not be
-   a truthful store screenshot. Left as a documented limit, not faked.
+3. Statistics is not a store scene (pending). Guests cannot open it (menu hidden for guests),
+   its data is server-only, and the completion-sheet opener forces a guest-impossible state.
+   Scene 3 is Add Habit (reachable for guests via "+"). A truthful Statistics scene needs a
+   fictional signed-in fixture with offline repositories consistent with the seeded history.
+4. Batches only use simulators named with the profile's `dedicated_simulator_prefix`, because
+   each locale uninstalls the app and its data. A run is bound to one profile, app build and
+   simulator per slot.
+5. Video previews are normalized to wall-clock length because simctl records variable frame
+   rate with no frame after the last change.
+6. The iOS icon gets its own adapter instead of the verbatim transfer template (which calls
+   `cmd`); generic `test_icon_transfer.py` now excludes the iOS source explicitly.
+7. Translator exact mode is opt-in (`--exact-locales` / `exact_locales = true`); default base
+   mode keeps file names, and now translates only the first of targets sharing a base language
+   (previously they raced on one file).
+
+## Branches and commits (nothing pushed)
+
+| Repository | Branch | Commits |
+|---|---|---|
+| automated-application-screenshots | feat/ios-media-tooling | b58e325 … ab742a8 (10) |
+| turbo-habits-app (worktree `turbo-habits-app-media`) | feat/ios-media-tooling | f27ed0ed … 71c9cdbb (9) |
+| GPT-json-translator | feat/exact-locales | 891a340 |
+
+The updater repository, the app's main checkout, the connector and claude-coding-rules were not
+modified.
+
+## Status
+
+| Item | State |
+|---|---|
+| doctor, plan, one-screen and batch capture, resume, validate, review, export | simulator-verified |
+| Updater consumer (lint, simulate, negative cases, digest) | consumer-verified (offline) |
+| Live iteration (start → screens → shot → reload → shot → reset → stop) | simulator-verified |
+| Walkthrough video (raw, preview, web) | simulator-verified |
+| Exact-locale translation, `--plan`, collisions, overrides | unit-tested (fake translator) |
+| iOS icon round trip | implemented, verified in worktree with the real generator |
+| InfoPlist.strings parity | unit-tested |
+| Fixture guards and offline network | unit-tested; loopback-only sockets observed on the simulator |
+| Statistics scene | blocked by design (needs a signed-in offline fixture) |
+| Physical device | not attempted (no designated test device) |
+| Owner approval of media | not recorded (owner's decision) |
+| `tools/analyze_changed_and_new_files.bat` | pending: Windows-only; ruff/mypy used on macOS |
+
+No real service was contacted: no upload, App Store Connect, translation API or backend call.
 
 ## Next step
 
-See the bottom "Log" section.
+Second adversarial review of the work after 2a47916, then the final report.
 
 ## Log
 
@@ -84,3 +148,8 @@ See the bottom "Log" section.
   (adb, Windows paths, DETACHED_PROCESS: 10 tests, unchanged from baseline).
 - App fixture entry `lib/main_fixture.dart` + `lib/fixture/` (guard, network guard, dataset,
   seeder) in the app worktree.
+- Batch tool (2a47916); first adversarial review: 5 important, 9 minor findings; I1 (release
+  gate) was partly wrong (the gate exists on the updater's branch), the rest fixed in 9dcbef7,
+  2458339 and app 7796ab15.
+- Translator exact locales (891a340); app profile, InfoPlist test, icon adapter, umlaut and
+  key fixes; full matrix, export and consumer checks; video; live iteration; runbooks.
