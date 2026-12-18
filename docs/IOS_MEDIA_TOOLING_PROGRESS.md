@@ -113,9 +113,9 @@ node 20.17 (nvm).
 
 | Repository | Branch | Commits |
 |---|---|---|
-| automated-application-screenshots | feat/ios-media-tooling | b58e325 … ab742a8 (10) |
-| turbo-habits-app (worktree `turbo-habits-app-media`) | feat/ios-media-tooling | f27ed0ed … 71c9cdbb (9) |
-| GPT-json-translator | feat/exact-locales | 891a340 |
+| automated-application-screenshots | feat/ios-media-tooling | b58e325 … (this commit), 14 |
+| turbo-habits-app (worktree `turbo-habits-app-media`) | feat/ios-media-tooling | f27ed0ed … 03e75bf9, 11 |
+| GPT-json-translator | feat/exact-locales | 891a340, 3ae0b2a |
 
 The updater repository, the app's main checkout, the connector and claude-coding-rules were not
 modified.
@@ -141,7 +141,8 @@ No real service was contacted: no upload, App Store Connect, translation API or 
 
 ## Next step
 
-Third review (of the second-review fixes), then the final report.
+Done, apart from the blocked and pending items in the status table. For a new run, start with
+`docs/IOS_MEDIA.md` (tool) and `docs/IOS_STORE_MEDIA.md` (app worktree).
 
 ## Log
 
@@ -167,3 +168,16 @@ Third review (of the second-review fixes), then the final report.
   while shots elsewhere are missing (M8, intended: the run is not complete); base mode now
   translates only the first of targets sharing a base language and matches case-insensitively
   (M9, documented; before, both raced on one file).
+- Third review (of the second-round fixes): path shortening replaced `/tmp/x` inside
+  `/private/tmp/x` (fixed: longest form first, `--app-bundle` resolved); recorder stderr decoded
+  leniently; icon rollback now keeps files that appeared during the run (reported, not
+  deleted), restores file modes and continues past a failing step (tool 70c2493, app
+  03e75bf9). Accepted: a hard kill during an icon rollback loses the in-memory snapshot of
+  other platforms (all git-tracked); path labels have no path-boundary check (cosmetic).
+- Final checks: fresh batch run 20261218T161138Z-fb63 12/12, validation passed, with the
+  whole-bundle identity `1.0.0 (726) b646e1a3932c6dc4`; resuming the earlier run with the old
+  identity was refused ("app was rebuilt"). Unit suites: tool 1061 passed / 10 failed /
+  1 skipped. The 10: 5 Android tests needing `adb`/`emulator` (pass with stub programs on PATH)
+  and 5 Windows-only tests (`DETACHED_PROCESS`, drive-letter paths); `main` itself cannot
+  install on macOS (pywin32). Translator 58 passed; app fixture + InfoPlist tests 23 passed;
+  icon tool 16 passed.
