@@ -15,6 +15,7 @@ from pathlib import Path
 from .app_logger import AppLogger
 from .ios_media_app_preview import check_app_preview
 from .ios_media_candidate import verify_export
+from .ios_media_deadline import DEFAULT_MINUTES, DeadlineExceeded, deadline
 from .ios_media_capture import CaptureResult, MediaBatch
 from .ios_media_doctor import run_doctor
 from .ios_media_export import ExportError, export_run
@@ -61,6 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
             help="use another dedicated simulator (exact name or UDID) for a slot",
         )
         command.add_argument("--app-bundle", type=Path, help="override the profile's app bundle")
+        if name in DEFAULT_MINUTES:
+            command.add_argument(
+                "--deadline-minutes",
+                type=float,
+                help=f"stop and clean up after this long (default {DEFAULT_MINUTES[name]:g})",
+            )
         if name == "record":
             command.add_argument("--out", type=Path, required=True, help="output root")
             command.add_argument("--slot", required=True)
@@ -94,10 +101,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         profile = load_profile(args.profile, _overrides(args.simulator), args.app_bundle)
-        return _dispatch(args, profile)
+        limit = getattr(args, "deadline_minutes", None)
+        with deadline(
+            limit if limit is not None else DEFAULT_MINUTES.get(args.command), args.command
+        ):
+            return _dispatch(args, profile)
     except (ProfileError, RunError, ExportError, SimulatorError, LiveError, VideoError) as error:
         AppLogger.error(str(error))
         return EXIT_PROBLEMS if not isinstance(error, ProfileError) else EXIT_USAGE
+    except DeadlineExceeded as error:
+        AppLogger.error(str(error))
+        return EXIT_PROBLEMS
 
 
 def _dispatch(args: argparse.Namespace, profile: MediaProfile) -> int:

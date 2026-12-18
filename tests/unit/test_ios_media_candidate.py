@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+from fake_simctl import PRO_UDID
 from ios_media_helpers import Harness
 from PIL import Image
 
@@ -173,3 +174,35 @@ def test_the_updaters_own_test_vector():
     assert media_digest(root / "sets.json") == (
         "f3810d407b652919048540045e9a8db69836d086f1c5570b8a0d3220db599ff9"
     )
+
+
+def test_a_stuck_simulator_command_stops_at_its_deadline_and_cleans_up(tmp_path: Path, monkeypatch):
+    import time
+
+    from screenshot_tool.ios_media_deadline import DeadlineExceeded, deadline
+
+    harness = Harness(tmp_path)
+
+    def stuck(_call):
+        time.sleep(30)  # a system call that never comes back
+        return 0, "", ""
+
+    harness.simctl.handlers["install"] = stuck
+    with pytest.raises(DeadlineExceeded, match="0.02-minute deadline"):
+        with deadline(0.02, "capture"):
+            harness.batch().capture(harness.out)
+    assert harness.calls("status_bar")[-1][-1] == "clear"  # display restored
+    from screenshot_tool.ios_media_ownership import SimulatorLock
+
+    with SimulatorLock(PRO_UDID, "next"):
+        pass  # the lock was released
+
+
+def test_cli_offers_a_deadline_for_simulator_commands():
+    parser = ios_media_cli.build_parser()
+    args = parser.parse_args(
+        ["record", "--profile", "p", "--out", "o", "--slot", "s", "--locale", "l"]
+    )
+    assert args.deadline_minutes is None
+    with pytest.raises(SystemExit):
+        parser.parse_args(["plan", "--profile", "p", "--deadline-minutes", "1"])
