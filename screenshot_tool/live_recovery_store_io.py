@@ -11,6 +11,7 @@ from screenshot_tool.live_recovery_types import (
     ObligationStatus,
     RecoveryRequest,
     RestorationProgress,
+    ShutdownFailure,
     recovery_request_digest,
 )
 from screenshot_tool.process_tree import ProcessIdentity
@@ -32,6 +33,8 @@ def record_to_data(record: RecoveryRecord) -> dict[str, Any]:
         "serial": record.serial,
         "recovery_serial": record.recovery_serial,
         "completion_receipt": record.completion_receipt,
+        "restoration_flushed": record.restoration_flushed,
+        "shutdown_failure": record.shutdown_failure.value if record.shutdown_failure else None,
     }
 
 
@@ -40,11 +43,16 @@ _RECORD_FIELDS = frozenset({
     "request_digest", "progress", "server", "emulator", "recovery_emulator",
     "serial", "recovery_serial", "completion_receipt",
 })
+_LEGACY_RECORD_FIELDS = _RECORD_FIELDS
+_RECORD_FIELDS = _RECORD_FIELDS | {"restoration_flushed", "shutdown_failure"}
 
 
 def _has_record_schema(data: dict[str, object]) -> bool:
     """Exactly the version-1 sidecar keys, nothing missing and nothing unknown."""
-    return set(data) == _RECORD_FIELDS and data["schema_version"] == 1
+    return (
+        set(data) in (_LEGACY_RECORD_FIELDS, _RECORD_FIELDS)
+        and data["schema_version"] == 1
+    )
 
 
 def record_from_data(data: object) -> RecoveryRecord:
@@ -58,6 +66,14 @@ def record_from_data(data: object) -> RecoveryRecord:
         raise ValueError("invalid recovery digest")
     if not isinstance(data["completion_receipt"], bool):
         raise ValueError("invalid recovery receipt")
+    restoration_flushed = data.get("restoration_flushed", False)
+    shutdown_failure = data.get("shutdown_failure")
+    if not isinstance(restoration_flushed, bool):
+        raise ValueError("invalid restoration marker")
+    try:
+        parsed_failure = ShutdownFailure(shutdown_failure) if shutdown_failure is not None else None
+    except ValueError as error:
+        raise ValueError("invalid shutdown failure") from error
     if not all(data[key] is None or isinstance(data[key], str) for key in ("serial", "recovery_serial")):
         raise ValueError("invalid recovery serial")
     request = RecoveryRequest.model_validate(data["request"])
@@ -82,6 +98,8 @@ def record_from_data(data: object) -> RecoveryRecord:
         serial=data["serial"],
         recovery_serial=data["recovery_serial"],
         completion_receipt=data["completion_receipt"],
+        restoration_flushed=restoration_flushed,
+        shutdown_failure=parsed_failure,
     )
     if not _progress_matches_request(record):
         raise ValueError("invalid recovery progress")

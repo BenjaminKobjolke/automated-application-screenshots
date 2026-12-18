@@ -11,6 +11,7 @@ from fake_android_sdk_runtime import (
     _active_avd,
     _active_state,
     _barrier,
+    _begin_offline_shutdown,
     _device_state,
     _log,
     _read_json,
@@ -29,7 +30,9 @@ def adb(args: list[str]) -> int:
             return 1
         print("List of devices attached")
         for item in sorted(_running().iterdir()):
-            print(f"{item.name}\t{_device_state(item.name)}")
+            state = _device_state(item.name)
+            if state != "absent":
+                print(f"{item.name}\t{state}")
         return 0
 
     if len(args) < 3 or args[0] != "-s":
@@ -141,6 +144,10 @@ def adb(args: list[str]) -> int:
         )
     elif command == ["emu", "kill"]:
         _log("kill " + serial)
-        (_running() / serial).unlink(missing_ok=True)
+        offline_seconds = os.environ.get("FAKE_ANDROID_KILL_OFFLINE_SECONDS")
+        if offline_seconds is None:
+            (_running() / serial).unlink(missing_ok=True)
+        else:
+            _begin_offline_shutdown(serial, float(offline_seconds))
     return 0
 

@@ -10,6 +10,7 @@ import psutil
 import pytest
 from live_owned_fakes import claim_owned
 
+from screenshot_tool.live_owned_stop_device import DeviceObservation, DeviceObservationKind
 from screenshot_tool.live_ownership import OwnedSession
 from screenshot_tool.live_reservations import ReservationState, ReservationStore
 from screenshot_tool.process_tree import (
@@ -160,9 +161,53 @@ def test_unconfirmed_emulator_shutdown_keeps_error_state(tmp_path: Path, monkeyp
     monkeypatch.setattr(live_owned_stop, "find_sdk_program", lambda *_args: "adb")
     monkeypatch.setattr(live_owned_stop, "_run_adb", run_adb)
     monkeypatch.setattr(live_owned_stop, "SHUTDOWN_TIMEOUT_SECONDS", 0.0)
+    monkeypatch.setattr(live_owned_stop, "kill_process_tree", lambda _process: None)
 
     result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
 
     assert result.ok is False
     assert store.held_avd("Pixel_9_Demos").state is ReservationState.ERROR
     assert OwnedSession.read_owner_record(folder) is not None
+
+
+def test_offline_transition_after_emu_kill_is_waited_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    from screenshot_tool import live_owned_stop
+
+    observations = iter(
+        [
+            DeviceObservation(DeviceObservationKind.MATCHING),
+            DeviceObservation(DeviceObservationKind.OFFLINE),
+            DeviceObservation(DeviceObservationKind.ABSENT),
+        ]
+    )
+    monkeypatch.setattr(live_owned_stop, "find_sdk_program", lambda *_args: "adb")
+    monkeypatch.setattr(live_owned_stop, "_observe_device", lambda *_args: next(observations))
+    monkeypatch.setattr(live_owned_stop, "_run_adb", lambda args: subprocess.CompletedProcess(args, 0, "", ""))
+    monkeypatch.setattr(live_owned_stop.time, "sleep", lambda _seconds: None)
+
+    assert live_owned_stop._kill_recorded_device("emulator-5554", "Pixel_9_Demos") is None
+
+
+def test_absent_launcher_with_listed_serial_keeps_error_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from screenshot_tool import live_owned_cleanup, live_owned_stop
+
+    folder = tmp_path / "session"
+    store = ReservationStore(tmp_path / "reservations")
+    identity = ProcessIdentity(123, 10.0, "Pixel_9_Demos")
+    claim_owned(folder, store, serial="emulator-5554", emulator=identity)
+    scanned: list[str] = []
+    monkeypatch.setattr(
+        live_owned_stop,
+        "observe_process",
+        lambda _identity: ProcessObservation(ProcessObservationKind.ABSENT),
+    )
+    monkeypatch.setattr(live_owned_stop, "avd_processes", lambda avd: scanned.append(avd) or [])
+    monkeypatch.setattr(live_owned_stop, "confirm_serial_gone", lambda _serial, _avd: False)
+
+    result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
+
+    assert result.ok is False
+    assert scanned == ["Pixel_9_Demos"]
+    assert store.held_avd("Pixel_9_Demos").state is ReservationState.ERROR

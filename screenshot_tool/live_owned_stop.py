@@ -16,7 +16,11 @@ from screenshot_tool.live_owned_stop_device import (
     read_avd_name,
     read_device_states,
 )
+from screenshot_tool.live_recovery_device_identity import avd_processes
+from screenshot_tool.live_recovery_prior import launched_survivors
+from screenshot_tool.live_recovery_types import ShutdownFailure
 from screenshot_tool.live_reservations import AvdReservation
+from screenshot_tool.live_types import LiveError
 from screenshot_tool.process_tree import (
     ProcessHandle,
     ProcessIdentity,
@@ -28,81 +32,154 @@ from screenshot_tool.process_tree import (
 SHUTDOWN_TIMEOUT_SECONDS = 15.0
 _ADB_TIMEOUT_SECONDS = 10.0
 _POLL_SECONDS = 0.25
+_GONE_CONFIRM_SECONDS = 10.0
 
 
-def stop_reservation_processes(reservation: AvdReservation) -> str | None:
+def stop_reservation_processes(reservation: AvdReservation) -> ShutdownFailure | None:
     """Stop the recorded server, emulator and serial; return the first failure reason."""
-    return (
-        _stop_recorded_serial(reservation)
-        or _stop_recorded_process(reservation.server, "server")
-        or _stop_recorded_process(reservation.emulator, "emulator")
+    serial_failure = _stop_recorded_serial(reservation)
+    if serial_failure not in (
+        None,
+        ShutdownFailure.DEVICE_OFFLINE,
+        ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED,
+    ):
+        return serial_failure
+    process_failure = _stop_recorded_process(reservation.server, "server") or _stop_recorded_process(
+        reservation.emulator, "emulator"
     )
+    if process_failure is not None or reservation.serial is None:
+        return process_failure
+    # A recorded launcher can exit while its qemu child keeps the serial alive.
+    return _stop_survivors_and_confirm(reservation.emulator, reservation.serial, reservation.avd)
 
 
-def _stop_recorded_process(identity: ProcessIdentity | None, resource: str) -> str | None:
+def _stop_survivors_and_confirm(
+    launcher: ProcessIdentity | None, serial: str, avd: str
+) -> ShutdownFailure | None:
+    """Kill same-AVD children provably launched by the launcher, then require the serial gone."""
+    try:
+        survivors = launched_survivors(launcher, avd, avd_processes) if launcher is not None else []
+        for identity, process in survivors:
+            kill_process_tree(process)
+            if observe_process(identity).kind is ProcessObservationKind.MATCHING:
+                return ShutdownFailure.EMULATOR_KILL_UNCONFIRMED
+        if not confirm_serial_gone(serial, avd):
+            return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+    except LiveError:
+        return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
+    except (OSError, PermissionError, subprocess.SubprocessError):
+        return ShutdownFailure.EMULATOR_KILL_UNCONFIRMED
+    return None
+
+
+def _stop_recorded_process(identity: ProcessIdentity | None, resource: str) -> ShutdownFailure | None:
     if identity is None:
         return None
     observation = observe_process(identity)
     if observation.kind in (ProcessObservationKind.ABSENT, ProcessObservationKind.REUSED):
         return None
     if observation.kind is ProcessObservationKind.UNREADABLE or observation.process is None:
-        return "process_identity_unreadable"
+        return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
     try:
         kill_process_tree(observation.process)
     except (psutil.AccessDenied, psutil.ZombieProcess):
-        return "process_identity_unreadable"
+        return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
     except (OSError, PermissionError):
-        return f"{resource}_kill_failed"
+        return ShutdownFailure(f"{resource}_kill_failed")
     after = observe_process(identity)
     if after.kind is ProcessObservationKind.UNREADABLE:
-        return "process_identity_unreadable"
+        return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
     if after.kind is ProcessObservationKind.MATCHING:
-        return f"{resource}_kill_unconfirmed"
+        return ShutdownFailure(f"{resource}_kill_unconfirmed")
     return None
 
 
-def _stop_recorded_serial(reservation: AvdReservation) -> str | None:
+def _stop_recorded_serial(reservation: AvdReservation) -> ShutdownFailure | None:
     if reservation.serial is None or reservation.emulator is None:
         return None
     process_observation = observe_process(reservation.emulator)
     if process_observation.kind in (ProcessObservationKind.ABSENT, ProcessObservationKind.REUSED):
         return None
     if process_observation.kind is ProcessObservationKind.UNREADABLE:
-        return "process_identity_unreadable"
+        return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
     if process_observation.process is None or not _process_names_serial(
         process_observation.process, reservation.avd, reservation.serial
     ):
-        return "serial_process_unconfirmed"
+        return ShutdownFailure.SERIAL_PROCESS_UNCONFIRMED
     try:
         return _kill_recorded_device(reservation.serial, reservation.avd)
     except (OSError, subprocess.SubprocessError):
-        return "emulator_shutdown_unconfirmed"
+        return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
 
 
-def _kill_recorded_device(serial: str, avd: str) -> str | None:
+def _kill_recorded_device(serial: str, avd: str) -> ShutdownFailure | None:
     """Kill the serial only while ADB confirms it still runs the recorded AVD."""
     adb = find_sdk_program("adb", "platform-tools", os.environ)
     device = _observe_device(adb, serial, avd)
     if device.kind in (DeviceObservationKind.ABSENT, DeviceObservationKind.FOREIGN):
         return None
     if device.kind is DeviceObservationKind.OFFLINE:
-        return "device_offline"
+        # A matching owned process is checked by the caller before entering here.
+        return ShutdownFailure.DEVICE_OFFLINE
     if device.kind is DeviceObservationKind.UNREADABLE:
-        return "device_inventory_unreadable"
+        return ShutdownFailure.DEVICE_INVENTORY_UNREADABLE
     if device.kind is not DeviceObservationKind.MATCHING:
-        return "avd_identity_unconfirmed"
+        return ShutdownFailure.AVD_IDENTITY_UNCONFIRMED
     _run_adb([adb, "-s", serial, "emu", "kill"])
     deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
+    def run_until_deadline(args: list[str]) -> subprocess.CompletedProcess[str]:
+        remaining = max(0.0, deadline - time.monotonic())
+        return subprocess.run(
+            args,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=max(0.01, min(_ADB_TIMEOUT_SECONDS, remaining)),
+        )
+
     while time.monotonic() < deadline:
-        current = _observe_device(adb, serial, avd)
+        current = observe_device(
+            adb,
+            serial,
+            avd,
+            run_until_deadline,
+        )
         if current.kind in (DeviceObservationKind.ABSENT, DeviceObservationKind.FOREIGN):
             return None
         if current.kind is DeviceObservationKind.UNREADABLE:
-            return "device_inventory_unreadable"
-        if current.kind is DeviceObservationKind.OFFLINE:
-            return "device_offline"
+            return ShutdownFailure.DEVICE_INVENTORY_UNREADABLE
         time.sleep(min(_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
-    return "emulator_shutdown_unconfirmed"
+    return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+
+
+def confirm_serial_gone(serial: str, avd: str) -> bool:
+    """Require readable evidence that the owned AVD serial is absent or foreign."""
+    adb = find_sdk_program("adb", "platform-tools", os.environ)
+    deadline = time.monotonic() + _GONE_CONFIRM_SECONDS
+
+    def run_with_remaining_budget(args: list[str]) -> subprocess.CompletedProcess[str]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(args, 0)
+        return subprocess.run(
+            args,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=min(_ADB_TIMEOUT_SECONDS, remaining),
+        )
+
+    while True:
+        try:
+            current = observe_device(adb, serial, avd, run_with_remaining_budget)
+        except subprocess.TimeoutExpired:
+            return False
+        if current.kind in (DeviceObservationKind.ABSENT, DeviceObservationKind.FOREIGN):
+            return True
+        remaining = deadline - time.monotonic()
+        if current.kind is DeviceObservationKind.UNREADABLE or remaining <= 0:
+            return False
+        time.sleep(min(_POLL_SECONDS, remaining))
 
 
 def _run_adb(args: list[str]) -> subprocess.CompletedProcess[str]:

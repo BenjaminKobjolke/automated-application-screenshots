@@ -52,12 +52,36 @@ def _active_state(serial: str, avd: str) -> Path:
 
 
 def _device_state(serial: str) -> str:
+    offline_until = _offline_until(serial)
+    if offline_until is not None:
+        if time.monotonic() < offline_until:
+            return "offline"
+        (_state() / "offline" / f"{serial}.json").unlink(missing_ok=True)
+        (_running() / serial).unlink(missing_ok=True)
+        (_state() / "devices" / f"{serial}.state").unlink(missing_ok=True)
+        return "absent"
     marker = _state() / "devices" / f"{serial}.state"
     try:
         value = marker.read_text(encoding="utf-8").strip()
     except OSError:
         value = "device"
     return value if value in {"device", "offline", "unauthorized"} else "offline"
+
+
+def _offline_until(serial: str) -> float | None:
+    value = _read_json(_state() / "offline" / f"{serial}.json", None)
+    if isinstance(value, dict) and isinstance(value.get("deadline"), (int, float)):
+        return float(value["deadline"])
+    return None
+
+
+def _begin_offline_shutdown(serial: str, duration: float) -> None:
+    marker = _state() / "offline" / f"{serial}.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"deadline": time.monotonic() + duration}), encoding="utf-8")
+    device_marker = _state() / "devices" / f"{serial}.state"
+    device_marker.parent.mkdir(parents=True, exist_ok=True)
+    device_marker.write_text("offline", encoding="utf-8")
 
 
 def _should_fail(command: str) -> bool:
@@ -127,7 +151,9 @@ def _emulator(args: list[str]) -> int:
             if item.is_file():
                 (runtime / item.name).write_bytes(item.read_bytes())
     running.write_text(json.dumps({"avd": avd, "pid": os.getpid()}), encoding="utf-8")
-    while running.exists():
+    while running.exists() and (
+        _offline_until(serial) is None or time.monotonic() < _offline_until(serial)
+    ):
         time.sleep(0.1)
     disk = _disk(avd)
     for item in runtime.iterdir():

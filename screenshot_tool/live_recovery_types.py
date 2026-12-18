@@ -112,6 +112,21 @@ class RecoveryReason(str, Enum):
     INVALID_REQUEST = "invalid_request"
 
 
+class ShutdownFailure(str, Enum):
+    """Sanitized private reasons why owned recovery shutdown was not confirmed."""
+
+    PROCESS_IDENTITY_UNREADABLE = "process_identity_unreadable"
+    SERVER_KILL_FAILED = "server_kill_failed"
+    SERVER_KILL_UNCONFIRMED = "server_kill_unconfirmed"
+    EMULATOR_KILL_FAILED = "emulator_kill_failed"
+    EMULATOR_KILL_UNCONFIRMED = "emulator_kill_unconfirmed"
+    SERIAL_PROCESS_UNCONFIRMED = "serial_process_unconfirmed"
+    EMULATOR_SHUTDOWN_UNCONFIRMED = "emulator_shutdown_unconfirmed"
+    DEVICE_OFFLINE = "device_offline"
+    DEVICE_INVENTORY_UNREADABLE = "device_inventory_unreadable"
+    AVD_IDENTITY_UNCONFIRMED = "avd_identity_unconfirmed"
+
+
 class ObligationStatus(str, Enum):
     """Durable state for one independently retryable restoration obligation."""
 
