@@ -1,0 +1,107 @@
+"""What a store-media run was made with, so a resume cannot mix different conditions.
+
+Recorded once per run: the tool's and the app source's revisions (with a ``+dirty`` mark
+for uncommitted changes), the Xcode version, the fixture revision, the app settings and
+what the display shows (appearance, Dynamic Type, status bar date and time). Per slot:
+the simulator's model, iOS version and runtime build. No machine paths, account names
+or device names beyond the dedicated simulator's own name.
+
+A resume compares everything; any difference refuses the resume with what changed.
+The app build itself is bound separately (``ios_app_bundle``).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from .ios_simulator import SimctlRun, SimulatorDevice
+from .live_types import LiveError
+
+UNKNOWN = "unknown"
+Command = Callable[[list[str]], str]
+
+
+def run_command(args: list[str]) -> str:
+    """stdout of ``args``, or ``""`` when the command is missing or fails."""
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
+
+
+def source_revision(directory: Path, command: Command = run_command) -> str:
+    """``<commit>`` or ``<commit>+dirty`` of the Git checkout holding ``directory``."""
+    head = command(["git", "-C", str(directory), "rev-parse", "HEAD"]).strip()
+    if not head:
+        return UNKNOWN
+    changes = command(
+        ["git", "-C", str(directory), "status", "--porcelain", "--untracked-files=no"]
+    )
+    return f"{head}+dirty" if changes.strip() else head
+
+
+def xcode_version(command: Command = run_command) -> str:
+    """``26.2 (17C52)`` from ``xcodebuild -version``."""
+    lines = command(["xcodebuild", "-version"]).split("\n")
+    version = lines[0].removeprefix("Xcode ").strip() if lines and lines[0] else ""
+    build = lines[1].removeprefix("Build version ").strip() if len(lines) > 1 else ""
+    return f"{version} ({build})" if version and build else UNKNOWN
+
+
+def run_environment(
+    profile_source: Path,
+    tool_directory: Path,
+    fixture_revision: str | None,
+    app_settings: Mapping[str, Any],
+    display: Mapping[str, object],
+    command: Command = run_command,
+) -> dict[str, object]:
+    """The run-wide part of the environment."""
+    return {
+        "tool_revision": source_revision(tool_directory, command),
+        "app_source_revision": source_revision(profile_source.parent, command),
+        "xcode": xcode_version(command),
+        "fixture_revision": fixture_revision or UNKNOWN,
+        "app_settings": dict(app_settings),
+        **display,
+    }
+
+
+def device_facts(device: SimulatorDevice, run: SimctlRun) -> dict[str, str]:
+    """Model, iOS version and runtime build of one simulator."""
+    return {
+        "udid": device.udid,
+        "name": device.name,
+        "device_type": device.device_type.rsplit(".", 1)[-1],
+        "runtime": device.runtime_version,
+        "runtime_build": _runtime_build(device.runtime, run),
+    }
+
+
+def check_same(recorded: Mapping[str, object], current: Mapping[str, object], what: str) -> None:
+    """Refuse when anything material differs, naming the changed keys."""
+    changed = sorted(
+        key for key in set(recorded) | set(current) if recorded.get(key) != current.get(key)
+    )
+    if changed:
+        details = "; ".join(
+            f"{key}: {recorded.get(key, '-')} -> {current.get(key, '-')}" for key in changed
+        )
+        raise LiveError(f"{what} changed since this run started ({details}); start a new run")
+
+
+def _runtime_build(runtime: str, run: SimctlRun) -> str:
+    result = run(["list", "runtimes", "--json"], 60.0)
+    try:
+        runtimes = json.loads(result.stdout).get("runtimes", [])
+    except (json.JSONDecodeError, AttributeError):
+        return UNKNOWN
+    for item in runtimes:
+        if item.get("identifier") == runtime:
+            return f"{item.get('version', '?')} ({item.get('buildversion', '?')})"
+    return UNKNOWN

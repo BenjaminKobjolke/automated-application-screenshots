@@ -44,11 +44,15 @@ def test_each_locale_is_a_fresh_install_launched_in_its_language(tmp_path: Path)
 
 def test_simulator_changes_are_restored_and_only_an_owned_boot_is_shut_down(tmp_path: Path):
     harness = Harness(tmp_path)
+    harness.simctl.content_size = "extra-large"
+    before = dict(harness.simctl.global_defaults)
     harness.batch().capture(harness.out)
 
     assert harness.calls("status_bar")[-1] == ["status_bar", PRO_UDID, "clear"]
-    assert harness.calls("ui")[-1] == ["ui", PRO_UDID, "appearance", "dark"]
-    assert harness.calls("shutdown") == [["shutdown", PRO_UDID]]
+    assert ["ui", PRO_UDID, "appearance", "dark"] in harness.calls("ui")
+    assert harness.simctl.content_size == "extra-large"
+    assert harness.simctl.global_defaults == before
+    assert harness.simctl.calls[-1] == ["shutdown", PRO_UDID]  # booted by the batch
 
 
 def test_failed_scene_ends_its_locale_but_other_locales_still_run(tmp_path: Path):

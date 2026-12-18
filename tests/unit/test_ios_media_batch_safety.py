@@ -166,7 +166,8 @@ def test_failed_status_bar_override_puts_the_appearance_back(tmp_path: Path):
     result = harness.batch().capture(harness.out)
 
     assert "status bar" in result.record.failures[0]
-    assert harness.calls("ui")[-1] == ["ui", PRO_UDID, "appearance", "dark"]
+    assert harness.calls("ui")[-2] == ["ui", PRO_UDID, "appearance", "dark"]
+    assert harness.calls("ui")[-1] == ["ui", PRO_UDID, "content_size", "large"]
 
 
 def test_failure_lines_shorten_app_and_profile_paths_outside_home(tmp_path: Path):

@@ -25,7 +25,7 @@ from typing import Any
 RUN_FILE = "run.json"
 CAPTURES_DIR = "captures"
 RUNS_DIR = "runs"
-RUN_SCHEMA = 2  # 2: app build, simulator per slot, worst frame cell
+RUN_SCHEMA = 3  # 2: app build, simulator per slot, worst cell; 3: environment, devices
 
 
 class RunError(ValueError):
@@ -66,6 +66,11 @@ class RunRecord:
     started_at: str
     app_build: str  # version, build and executable hash of the captured app
     simulators: dict[str, str] = field(default_factory=dict)  # slot -> UDID used
+    # Revisions, Xcode, fixture, display settings (see ios_media_environment).
+    environment: dict[str, Any] = field(default_factory=dict)
+    devices: dict[str, dict[str, str]] = field(default_factory=dict)  # slot -> model facts
+    # locale/slot -> outbound targets the app reported as refused (evidence, not failures)
+    network_refused: dict[str, list[str]] = field(default_factory=dict)
     shots: list[ShotReceipt] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     finished_at: str | None = None
@@ -142,6 +147,9 @@ def load_run(run_directory: Path) -> RunRecord:
             started_at=data["started_at"],
             app_build=data["app_build"],
             simulators=dict(data["simulators"]),
+            environment=dict(data["environment"]),
+            devices={slot: dict(facts) for slot, facts in data["devices"].items()},
+            network_refused={k: list(v) for k, v in data["network_refused"].items()},
             shots=[_receipt(item) for item in data["shots"]],
             failures=list(data["failures"]),
             finished_at=data.get("finished_at"),

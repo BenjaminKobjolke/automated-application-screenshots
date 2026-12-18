@@ -11,6 +11,7 @@ Nothing is uploaded; a video is a local candidate for review.
 from __future__ import annotations
 
 import json
+from datetime import date
 import shutil
 import time
 from collections.abc import Callable
@@ -21,7 +22,8 @@ from .app_logger import AppLogger
 from .demo_server import DemoServer
 from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_app_session import AppLaunch, IosAppSession, SceneRequest
-from .ios_media_device import dedicated_device, prepare_display, restore_simulator
+from .ios_media_ownership import check_bundle_id
+from .ios_media_slot import media_simulator
 from .ios_media_profile import MediaLocale, MediaProfile
 from .ios_media_resume import profile_sha256
 from .ios_media_run import file_sha256, new_run_id, utc_now
@@ -34,10 +36,12 @@ from .ios_media_video import (
 )
 from .ios_simulator import SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
+from .ios_media_capture import TOOL_DIRECTORY
+from .ios_media_device import display_facts
+from .ios_media_environment import run_environment
 from .live_types import LiveError
 
 VIDEO_SCHEMA = 1
-_BOOT_TIMEOUT_S = 600.0
 
 RecordingFactory = Callable[[str, Path], SimulatorRecording]
 
@@ -81,22 +85,27 @@ class Walkthrough:
             app_build = read_app_bundle(self._profile.app_bundle).identity
         except AppBundleError as error:
             raise LiveError(f"app bundle: {error}; build the app first") from error
-        control = SimulatorDeviceControl(
-            dedicated_device(self._profile, self._inventory, device), self._inventory.run
-        )
-        folder = output_root / "videos" / new_run_id() / store_locale / slot
-        folder.mkdir(parents=True, exist_ok=False)
-        server = self._server_factory(self._profile.port)
-        booted_here = False
-        appearance = ""
+        check_bundle_id(self._profile)
+        run_id = new_run_id()
+        folder = output_root / "videos" / run_id / store_locale / slot
         try:
-            booted_here = control.boot(_BOOT_TIMEOUT_S)
-            appearance = prepare_display(control, self._profile)
-            wall, shown = self._record_scenes(control, server, locale, folder / "raw.mov", dwell)
+            server = self._server_factory(self._profile.port)
+        except OSError as error:
+            raise LiveError(f"port {self._profile.port} is not free: {error}") from error
+        try:
+            with media_simulator(
+                self._profile, self._inventory, device, f"walkthrough {run_id}"
+            ) as simulator:
+                folder.mkdir(parents=True, exist_ok=False)
+                simulator.display.use_locale(locale)
+                control = simulator.control
+                facts = simulator.facts
+                wall, shown = self._record_scenes(
+                    control, server, locale, folder / "raw.mov", dwell
+                )
         finally:
             server.close()
-            restore_simulator(control, appearance, booted_here)
-        receipt = self._process(folder, control, locale, slot, wall, shown, app_build)
+        receipt = self._process(folder, facts, locale, slot, wall, shown, app_build)
         return WalkthroughResult(folder, receipt)
 
     def _record_scenes(
@@ -139,7 +148,7 @@ class Walkthrough:
     def _process(
         self,
         folder: Path,
-        control: SimulatorDeviceControl,
+        facts: dict[str, str],
         locale: MediaLocale,
         slot: str,
         wall: float,
@@ -159,8 +168,14 @@ class Walkthrough:
             "version": self._profile.version,
             "profile_sha256": profile_sha256(self._profile),
             "app_build": app_build,
-            "simulator": control.device.name,
-            "runtime": control.device.runtime_version,
+            "simulator": {key: value for key, value in facts.items() if key != "udid"},
+            "environment": run_environment(
+                self._profile.source,
+                TOOL_DIRECTORY,
+                self._profile.fixture_revision,
+                self._profile.app_settings,
+                display_facts(self._profile, date.today()),
+            ),
             "scenes": shown,
             "wall_seconds": wall,
             "recorded_at": utc_now(),

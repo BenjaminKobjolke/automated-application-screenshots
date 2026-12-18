@@ -113,6 +113,7 @@ class Harness:
         app.start()
         return 0, f"{BUNDLE_ID}: {os.getpid()}\n", ""
 
-    @staticmethod
-    def _ui(call: list[str]) -> tuple[int, str, str]:
+    def _ui(self, call: list[str]) -> tuple[int, str, str]:
+        if call[2] == "content_size":
+            return self.simctl.answer_default(call)
         return 0, ("dark\n" if len(call) == 3 else ""), ""

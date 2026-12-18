@@ -14,12 +14,31 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .ios_app_diagnostics import diagnostics_path
+from .ios_media_profile_fields import (
+    ProfileError,
+    _appearance,
+    _content_size,
+    _object,
+    _optional_text,
+    _port,
+    _positive,
+    _prefix,
+    _text,
+    _version,
+)
 from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES, STORE_LOCALES
 
+__all__ = [
+    "MediaDevice",
+    "MediaLocale",
+    "MediaProfile",
+    "MediaScene",
+    "ProfileError",
+    "load_profile",
+]
+
 _SCENE_NAME = re.compile(r"^[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
-_APPEARANCES = ("light", "dark")
-# The updater's sets.json schema: an app version, no path separators.
-_VERSION = re.compile(r"^[0-9]+(?:\.[0-9]+){1,2}$")
 _KEYS = {
     "schema",
     "app",
@@ -31,11 +50,9 @@ _KEYS = {
     "devices",
     "dedicated_simulator_prefix",
     "scenes",
+    "content_size",
+    "fixture_revision",
 }
-
-
-class ProfileError(ValueError):
-    """The profile is missing something or contradicts the media contract."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +75,10 @@ class MediaDevice:
 
     slot: str
     simulator: str
+    # Expected simulator model and iOS version; a matching name with another model or
+    # runtime is refused before anything is installed.
+    device_type: str | None = None  # simctl device type id or its last part, e.g. iPhone-17-Pro
+    runtime: str | None = None  # e.g. "26.3"
 
 
 @dataclass(frozen=True)
@@ -86,6 +107,10 @@ class MediaProfile:
     dedicated_simulator_prefix: str
     status_bar_time: str
     appearance: str
+    content_size: str  # Dynamic Type category as simctl names it, e.g. "large"
+    # Container-relative log the app writes (see ios_app_diagnostics), or None.
+    diagnostics_log: str | None
+    fixture_revision: str | None  # the app fixture's data revision, recorded per run
     locales: tuple[MediaLocale, ...]
     devices: tuple[MediaDevice, ...]
     scenes: tuple[MediaScene, ...] = field(default=())
@@ -132,6 +157,9 @@ def load_profile(
         port=_port(data.get("port")),
         status_bar_time=str(data.get("status_bar_time", "9:41")),
         appearance=_appearance(data.get("appearance", "light")),
+        content_size=_content_size(data.get("content_size", "large")),
+        diagnostics_log=_diagnostics(app),
+        fixture_revision=_optional_text(data, "fixture_revision"),
         locales=locales,
         devices=devices,
         scenes=_scenes(data, locales),
@@ -175,7 +203,15 @@ def _devices(data: dict[str, Any], overrides: Mapping[str, str]) -> tuple[MediaD
         simulator = overrides.get(slot) or _text(device, "simulator", f"devices.{slot}.")
         if simulator.strip().lower() == "booted":
             raise ProfileError(f"devices.{slot}: name a dedicated simulator, not 'booted'")
-        devices.append(MediaDevice(slot, simulator))
+        where = f"devices.{slot}."
+        devices.append(
+            MediaDevice(
+                slot,
+                simulator,
+                _optional_text(device, "device_type", where),
+                _optional_text(device, "runtime", where),
+            )
+        )
     return tuple(devices)
 
 
@@ -226,59 +262,8 @@ def _expected_text(
     return expected
 
 
-def _object(
-    data: Mapping[str, Any], key: str, where: str = "", required: bool = True
-) -> dict[str, Any]:
-    value = data.get(key)
-    if value is None and not required:
-        return {}
-    if not isinstance(value, dict):
-        raise ProfileError(f"{where}{key} must be an object")
-    return value
-
-
-def _text(data: Mapping[str, Any], key: str, where: str = "") -> str:
-    value = data.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise ProfileError(f"{where}{key} must be a non-empty string")
-    return value
-
-
-def _positive(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        raise ProfileError(f"{name} must be a positive number of seconds")
-    return float(value)
-
-
-# Names Xcode gives its default simulators; a prefix matching them could select a
-# developer's everyday simulator, whose app data a batch would delete.
-_DEFAULT_NAME_STARTS = ("iPhone", "iPad", "Apple")
-
-
-def _prefix(value: Any) -> str:
-    if not isinstance(value, str) or len(value.strip()) < 4:
-        raise ProfileError("dedicated_simulator_prefix must name media simulators (4+ characters)")
-    if any(start.startswith(value) or value.startswith(start) for start in _DEFAULT_NAME_STARTS):
-        raise ProfileError(
-            "dedicated_simulator_prefix must not match default simulator names "
-            "(iPhone…, iPad…); use a name only media simulators carry"
-        )
-    return value
-
-
-def _version(value: Any) -> str:
-    if not isinstance(value, str) or not _VERSION.match(value):
-        raise ProfileError("version must be an app version such as 1.0.0")
-    return value
-
-
-def _port(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
-        raise ProfileError("port must be the AUTOMATION_HOST port built into the app (1-65535)")
-    return value
-
-
-def _appearance(value: Any) -> str:
-    if value not in _APPEARANCES:
-        raise ProfileError("appearance must be 'light' or 'dark'")
-    return str(value)
+def _diagnostics(app: dict[str, Any]) -> str | None:
+    try:
+        return diagnostics_path(_optional_text(app, "diagnostics_log", "app."))
+    except ValueError as error:
+        raise ProfileError(str(error)) from error

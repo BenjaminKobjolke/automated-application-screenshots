@@ -7,10 +7,12 @@ this invocation booted the device, and only such a device is shut down again.
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import subprocess
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
@@ -20,6 +22,31 @@ from .ios_simulator import SimctlRun, SimulatorDevice, SimulatorError, run_simct
 _SHORT_TIMEOUT_S = 60.0
 _INSTALL_TIMEOUT_S = 300.0
 _LAUNCH_PID = re.compile(r":\s*(\d+)\s*$")
+# Full battery without the charging bolt, full Wi-Fi and cellular bars.
+STATUS_BAR_FLAGS = (
+    "--batteryState",
+    "discharging",
+    "--batteryLevel",
+    "100",
+    "--dataNetwork",
+    "wifi",
+    "--wifiMode",
+    "active",
+    "--wifiBars",
+    "3",
+    "--cellularMode",
+    "active",
+    "--cellularBars",
+    "4",
+)
+
+
+@dataclass(frozen=True)
+class SystemLocale:
+    """Simulator-wide language order and region (``AppleLanguages``, ``AppleLocale``)."""
+
+    languages: tuple[str, ...]
+    region: str
 
 
 class SimulatorDeviceControl:
@@ -109,29 +136,20 @@ class SimulatorDeviceControl:
             partial.unlink(missing_ok=True)
         return target
 
-    def override_status_bar(self, time_text: str) -> None:
-        """Show a fixed, clean status bar (time, full battery, full Wi-Fi)."""
+    def override_status_bar(self, time_value: str) -> None:
+        """Show a fixed, clean status bar: time (or ISO date and time), full bars, full battery.
+
+        ``time_value`` in ``YYYY-MM-DDTHH:MM:SS.000Z`` form also fixes the date that iPads
+        show; it is displayed in the simulator's (the host's) time zone and language.
+        """
         self._checked(
             [
                 "status_bar",
                 self.udid,
                 "override",
                 "--time",
-                time_text,
-                "--batteryState",
-                "charged",
-                "--batteryLevel",
-                "100",
-                "--dataNetwork",
-                "wifi",
-                "--wifiMode",
-                "active",
-                "--wifiBars",
-                "3",
-                "--cellularMode",
-                "active",
-                "--cellularBars",
-                "4",
+                time_value,
+                *STATUS_BAR_FLAGS,
             ],
             _SHORT_TIMEOUT_S,
             "status bar override",
@@ -151,6 +169,54 @@ class SimulatorDeviceControl:
         if style not in ("light", "dark"):
             raise SimulatorError(f"appearance must be light or dark, got {style!r}")
         self._checked(["ui", self.udid, "appearance", style], _SHORT_TIMEOUT_S, "appearance")
+
+    def app_container(self, bundle_id: str, kind: str = "data") -> Path:
+        """Host path of an installed app's ``app`` bundle or ``data`` container."""
+        result = self._checked(
+            ["get_app_container", self.udid, bundle_id, kind], _SHORT_TIMEOUT_S, "app container"
+        )
+        return Path(result.stdout.strip())
+
+    def content_size(self) -> str:
+        """The Dynamic Type category, e.g. ``large`` (``unknown`` while shut down)."""
+        result = self._checked(["ui", self.udid, "content_size"], _SHORT_TIMEOUT_S, "content size")
+        return result.stdout.strip()
+
+    def set_content_size(self, category: str) -> None:
+        """Set the Dynamic Type category."""
+        self._checked(["ui", self.udid, "content_size", category], _SHORT_TIMEOUT_S, "content size")
+
+    def system_locale(self) -> SystemLocale:
+        """The simulator-wide languages and region (status bar, system UI)."""
+        result = self._checked(
+            ["spawn", self.udid, "defaults", "export", "-g", "-"], _SHORT_TIMEOUT_S, "locale read"
+        )
+        try:
+            data = plistlib.loads(result.stdout.encode("utf-8"))
+        except (plistlib.InvalidFileException, ValueError) as error:
+            raise SimulatorError(f"unreadable global defaults on {self.device.name}") from error
+        languages = data.get("AppleLanguages") or []
+        return SystemLocale(
+            tuple(str(item) for item in languages), str(data.get("AppleLocale", ""))
+        )
+
+    def set_system_locale(self, locale: SystemLocale) -> None:
+        """Write the simulator-wide languages and region; they apply after a reboot."""
+        prefix = ["spawn", self.udid, "defaults", "write", "-g"]
+        if locale.languages:
+            self._checked(
+                [*prefix, "AppleLanguages", "-array", *locale.languages],
+                _SHORT_TIMEOUT_S,
+                "language write",
+            )
+        if locale.region:
+            self._checked([*prefix, "AppleLocale", locale.region], _SHORT_TIMEOUT_S, "region write")
+
+    def reboot(self, timeout: float) -> None:
+        """Shut down and boot again (system locale changes need it); ownership is unchanged."""
+        self._checked(["shutdown", self.udid], _SHORT_TIMEOUT_S, "shutdown")
+        self._checked(["boot", self.udid], _SHORT_TIMEOUT_S, "boot")
+        self._checked(["bootstatus", self.udid, "-b"], timeout, "boot readiness")
 
     def _checked(
         self, args: Sequence[str], timeout: float, step: str

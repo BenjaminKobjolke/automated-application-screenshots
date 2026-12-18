@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -38,6 +39,12 @@ class FakeSimctl:
         self.screenshot_alpha = 255
         # What the display shows; a fake app sets it when it navigates.
         self.screen_color = (20, 40, 60)
+        # Simulator-wide defaults (spawn defaults export/write), as the host inherits them.
+        self.global_defaults: dict[str, object] = {
+            "AppleLanguages": ["en-DE", "de-DE"],
+            "AppleLocale": "en_DE",
+        }
+        self.content_size = "large"
 
     def __call__(self, args: Sequence[str], timeout: float) -> subprocess.CompletedProcess[str]:
         call = list(args)
@@ -48,8 +55,26 @@ class FakeSimctl:
     def _answer(self, call: list[str]) -> tuple[int, str, str]:
         if call[0] in self.handlers:
             return self.handlers[call[0]](call)
+        return self.answer_default(call)
+
+    def answer_default(self, call: list[str]) -> tuple[int, str, str]:
+        """The built-in answer, for handlers that only override part of a command."""
         if call[:2] == ["list", "devices"]:
             return 0, json.dumps({"devices": self.devices}), ""
+        if call[:2] == ["list", "runtimes"]:
+            runtimes = [{"identifier": RUNTIME, "version": "26.3.1", "buildversion": "23D8133"}]
+            return 0, json.dumps({"runtimes": runtimes}), ""
+        if call[0] == "spawn" and call[2:4] == ["defaults", "export"]:
+            return 0, plistlib.dumps(self.global_defaults, fmt=plistlib.FMT_XML).decode(), ""
+        if call[0] == "spawn" and call[2:4] == ["defaults", "write"]:
+            key = call[5]
+            self.global_defaults[key] = call[7:] if call[6:7] == ["-array"] else call[6]
+            return 0, "", ""
+        if call[0] == "ui" and call[2] == "content_size":
+            if len(call) == 4:
+                self.content_size = call[3]
+                return 0, "", ""
+            return 0, self.content_size + "\n", ""
         if call[0] == "io" and call[2] == "screenshot":
             color = (*self.screen_color, self.screenshot_alpha)
             Image.new("RGBA", self.screenshot_size, color).save(Path(call[-1]))

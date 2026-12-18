@@ -1,7 +1,8 @@
 """Opening, resuming and judging a store-media run.
 
-A run is bound to one profile file and one app build: a resume with either changed is
-refused, so an export never mixes captures of two builds or two profiles. Failures are
+A run is bound to one profile file, one app build and one capture environment (see
+``ios_media_environment``): a resume with any of them changed is refused, so an export
+never mixes captures of two builds, profiles, tool revisions or display settings. Failures are
 recorded as ``<locale>/<slot>/<scene>: reason`` (``*`` for a whole device), without
 machine paths, and a resume clears only the failures it retries.
 """
@@ -12,7 +13,9 @@ import hashlib
 import re
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
+from .ios_media_environment import check_same
 from .ios_media_profile import MediaProfile
 from .ios_media_run import (
     CAPTURES_DIR,
@@ -54,13 +57,16 @@ def open_run(
     app_build: str,
     resume_run_id: str | None,
     scope: tuple[Sequence[str], Sequence[str]],
+    environment: dict[str, Any],
 ) -> tuple[Path, RunRecord]:
-    """Create a run, or reopen ``resume_run_id`` for the same profile and app build."""
+    """Create a run, or reopen ``resume_run_id`` for the same profile, build and environment."""
     digest = profile_sha256(profile)
     if resume_run_id is None:
         directory = run_dir(output_root, new_run_id())
         directory.mkdir(parents=True, exist_ok=False)
-        record = RunRecord(directory.name, digest, profile.version, utc_now(), app_build)
+        record = RunRecord(
+            directory.name, digest, profile.version, utc_now(), app_build, environment=environment
+        )
     else:
         directory = run_dir(output_root, resume_run_id)
         record = load_run(directory)
@@ -71,6 +77,7 @@ def open_run(
                 f"the app was rebuilt since this run started ({record.app_build} -> "
                 f"{app_build}); start a new run"
             )
+        check_same(record.environment, environment, "the capture environment")
         slots, locales = scope
         record.failures = [f for f in record.failures if not _in_scope(f, slots, locales)]
         record.finished_at = None
