@@ -159,3 +159,13 @@ These were reported to the updater session; status after its fixes:
 - **openHome (A6):** documented, not changed. The fixture starts on Home as a guest with
   onboarding completed, so `popUntil(isFirst)` is correct there. Demos that start at
   `/welcome` should use `openFreshHome`; that is the app owner's decision.
+
+## Preserved media
+
+All evidence was copied out of the app worktree's `build/` before that worktree was removed.
+It is in `turbo-habits-app-store-media/`, next to the app checkout and outside every repository.
+Read each `build/ios_store_media/...` path above as `ios_store_media/...` in that folder.
+
+- `SHA256SUMS` covers every file.
+- `combined-007edd2e.bundle` holds the combined source revision (prerequisite: app commit
+  387b2364). The app repository also keeps it as `refs/media-evidence/combined-007edd2e`.
