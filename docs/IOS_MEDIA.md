@@ -199,7 +199,8 @@ These walkthroughs are local review and web material, not App Store app previews
 
 `record --app-preview --slot S --locale L` plays the profile's `app_preview` script while the
 simulator records: a start screen, then only real inputs (`tap_text` with `exact`/`contains`
-and `index`, `tap_key`, `type_text`, `press_key`) and `wait`s; a step may list text that must
+and `index`, one number or one per locale when a label repeats in only one language,
+`tap_key`, `type_text`, `press_key`) and `wait`s; a step may list text that must
 then be visible, so a tap that leads nowhere fails. A script of only waits is refused. Output
 in `<out>/app-previews/<id>/<locale>/<slot>/`: `raw.mov`, `app-preview.mp4`, first/middle/last
 frames, `frame-poster.png` (suggested poster at `poster_seconds`, default 5 s) and

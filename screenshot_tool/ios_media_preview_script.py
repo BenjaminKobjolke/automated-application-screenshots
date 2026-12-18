@@ -14,8 +14,12 @@ Example::
         {"do": "wait", "seconds": 3},
         {"do": "tap_text", "text": {"en-US": "Morning walk", "de-DE": "Morgenspaziergang"},
          "expect": {"en-US": ["Change status"], "de-DE": ["Status ändern"]}},
-        {"do": "tap_text", "text": {"en-US": "Back", "de-DE": "Zurück"}}
+        {"do": "tap_text", "text": {"en-US": "Close", "de-DE": "Schließen"},
+         "index": {"en-US": 0, "de-DE": 1}}
       ]
+
+``index`` picks among several matching controls; give it per locale when a label repeats in
+only one language.
     }
 """
 
@@ -40,7 +44,7 @@ class PreviewStep:
     seconds: float = 0.0
     text: Mapping[str, str] | None = None  # per store locale
     match: str | None = None
-    index: int | None = None
+    index: Mapping[str, int] | None = None  # per store locale
     key: str | None = None
     field: Mapping[str, str] | None = None
     expect: Mapping[str, tuple[str, ...]] | None = None
@@ -54,7 +58,7 @@ class PreviewStep:
             kind=kind,
             text=self.text[locale] if self.text else None,
             match=TextMatch(self.match) if self.match else None,
-            index=self.index,
+            index=self.index[locale] if self.index else None,
             key=PressKey(self.key) if kind is InputKind.PRESS_KEY and self.key else self.key,
             field=self.field[locale] if self.field else None,
         )
@@ -114,7 +118,7 @@ def _step(item: Any, index: int, locales: Sequence[str]) -> PreviewStep:
         action,
         text=text,
         match=item.get("match"),
-        index=item.get("index"),
+        index=_index(item.get("index"), f"{where}.index", locales),
         key=item.get("key"),
         field=field,
         expect=_expect(item.get("expect"), where, locales),
@@ -127,6 +131,18 @@ def _localized(value: Any, where: str, locales: Sequence[str]) -> dict[str, str]
     ):
         raise ProfileError(f"{where} must give a text for every locale ({', '.join(locales)})")
     return {locale: value[locale] for locale in locales}
+
+
+def _index(value: Any, where: str, locales: Sequence[str]) -> dict[str, int] | None:
+    """One match index for every locale, or one per locale (labels can repeat in one language)."""
+    if value is None:
+        return None
+    per_locale = value if isinstance(value, dict) else {locale: value for locale in locales}
+    if set(per_locale) != set(locales) or any(
+        isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in per_locale.values()
+    ):
+        raise ProfileError(f"{where} must be a number from 0, or one for every locale")
+    return {locale: per_locale[locale] for locale in locales}
 
 
 def _expect(value: Any, where: str, locales: Sequence[str]) -> dict[str, tuple[str, ...]] | None:

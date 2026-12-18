@@ -64,6 +64,22 @@ def test_script_needs_real_interaction_and_every_locale(tmp_path: Path):
             harness.profile()
 
 
+def test_a_tap_index_may_differ_per_locale(tmp_path: Path):
+    """German Material labels the dialog barrier "Schließen" too, so the button is the second."""
+    step = {"do": "tap_text", "text": {"en-US": "Close", "de-DE": "Schließen"}}
+    script = {**SCRIPT, "steps": [{**step, "index": {"en-US": 0, "de-DE": 1}}]}
+    parsed = Harness(tmp_path / "ok", profile_data(app_preview=script)).profile().app_preview
+
+    assert parsed is not None
+    assert parsed.steps[0].request("en-US").index == 0
+    assert parsed.steps[0].request("de-DE").index == 1
+    for index in ({"en-US": 0}, -1, "1", True, {"en-US": 0, "de-DE": -1}):
+        bad = {**SCRIPT, "steps": [{**step, "index": index}]}
+        harness = Harness(tmp_path / f"bad-{abs(hash(str(index)))}", profile_data(app_preview=bad))
+        with pytest.raises(ProfileError, match="index must be"):
+            harness.profile()
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize(
     ("slot", "size", "expected"),
