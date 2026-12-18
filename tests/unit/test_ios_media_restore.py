@@ -104,3 +104,22 @@ def test_an_interrupt_during_restore_still_runs_every_step(tmp_path: Path):
     assert harness.calls("shutdown")
     assert _state_file(tmp_path).exists()  # not fully restored: kept for the next run
     assert os.environ["SCREENSHOT_TOOL_SIMULATOR_LOCKS"].endswith("simulator-locks")
+
+
+def test_the_deadline_waits_until_every_restore_step_ran(tmp_path: Path):
+    import signal
+
+    harness = Harness(tmp_path)
+    answer = harness.simctl.answer_default
+    blocked = []
+
+    def status_bar(call):
+        if call[-1] == "clear":
+            blocked.append(signal.SIGALRM in signal.pthread_sigmask(signal.SIG_BLOCK, set()))
+        return answer(call)
+
+    harness.simctl.handlers["status_bar"] = status_bar
+    harness.batch().capture(harness.out)
+
+    assert blocked == [True]
+    assert signal.SIGALRM not in signal.pthread_sigmask(signal.SIG_BLOCK, set())

@@ -28,32 +28,40 @@ Command = Callable[[list[str]], str]
 
 
 def run_command(args: list[str]) -> str:
-    """stdout of ``args``, or ``""`` when the command is missing or fails."""
+    """stdout of ``args``, or ``""`` when the command is missing or fails.
+
+    Output is decoded leniently: a diff of a Latin-1 file must not stop a run.
+    """
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=60, check=False)
+        result = subprocess.run(args, capture_output=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return result.stdout if result.returncode == 0 else ""
+    return result.stdout.decode("utf-8", "surrogateescape") if result.returncode == 0 else ""
 
 
 def source_revision(directory: Path, command: Command = run_command) -> str:
-    """``<commit>`` or ``<commit>+dirty-<hash>`` of the Git checkout holding ``directory``."""
+    """``<commit>`` or ``<commit>+dirty-<hash>`` of the Git checkout holding ``directory``.
+
+    The whole repository counts, with paths from its top: callers pass a subfolder.
+    """
     git = ["git", "-C", str(directory)]
     head = command([*git, "rev-parse", "HEAD"]).strip()
     if not head:
         return UNKNOWN
-    diff = command([*git, "diff", "HEAD", "--binary"])
-    untracked = sorted(
-        name
-        for name in command([*git, "ls-files", "--others", "--exclude-standard"]).split("\n")
-        if name
-    )
-    if not diff and not untracked:
+    status = command([*git, "status", "--porcelain", "--untracked-files=all", ":/"])
+    if not status.strip():
         return head
-    digest = hashlib.sha256(diff.encode("utf-8", "surrogateescape"))
+    diff = command([*git, "diff", "HEAD", "--binary"])
+    listing = command(
+        [*git, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]
+    )
+    untracked = sorted(name for name in listing.split("\0") if name)
+    # The status is hashed too, so a failed diff or listing still reads as dirty.
+    digest = hashlib.sha256(status.encode("utf-8", "surrogateescape"))
+    digest.update(diff.encode("utf-8", "surrogateescape"))
     top = Path(command([*git, "rev-parse", "--show-toplevel"]).strip() or directory)
     for name in untracked:
-        digest.update(b"\0" + name.encode("utf-8") + b"\0")
+        digest.update(b"\0" + name.encode("utf-8", "surrogateescape") + b"\0")
         try:
             digest.update((top / name).read_bytes())
         except OSError:

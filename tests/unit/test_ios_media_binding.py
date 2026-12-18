@@ -51,6 +51,25 @@ def test_untracked_files_and_their_bytes_count(checkout: Path):
     assert "+dirty-" in first and source_revision(checkout) != first
 
 
+def test_a_subfolder_caller_sees_every_untracked_edit_in_the_repository(checkout: Path):
+    sub = checkout / "sub"
+    sub.mkdir()
+    (sub / "u.txt").write_text("a\n")
+    (checkout / "elsewhere.dart").write_text("x\n")
+    first = source_revision(sub)
+    (sub / "u.txt").write_text("b\n")
+    second = source_revision(sub)
+    (checkout / "elsewhere.dart").write_text("y\n")
+
+    assert len({first, second, source_revision(sub)}) == 3
+
+
+def test_a_latin1_change_does_not_stop_a_run(checkout: Path):
+    (checkout / "tool.py").write_bytes(b"caf\xe9\n")
+
+    assert "+dirty-" in source_revision(checkout)
+
+
 def test_a_run_that_crosses_midnight_keeps_its_recorded_date(tmp_path: Path):
     harness = Harness(tmp_path)
     days = iter(date(2026, 12, 18) + timedelta(days=n) for n in range(100))

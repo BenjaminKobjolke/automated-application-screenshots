@@ -248,11 +248,10 @@ def _streams(path: Path) -> dict[str, dict[str, Any]]:
         raise VideoError(f"ffprobe could not read {path.name}: {result.stderr.strip()[-200:]}")
     data = json.loads(result.stdout)
     found: dict[str, dict[str, Any]] = {"format": data.get("format", {})}
-    counts = {"video": 0, "audio": 0}
+    counts: dict[str, int] = {"video": 0, "audio": 0}
     for stream in data.get("streams", []):
-        kind = stream.get("codec_type")
-        if kind in counts:
-            counts[kind] += 1
+        kind = str(stream.get("codec_type") or "other")
+        counts[kind] = counts.get(kind, 0) + 1  # timecode, data and subtitle tracks count too
         if kind in ("video", "audio") and kind not in found:
             found[kind] = stream
     found["counts"] = counts

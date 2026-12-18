@@ -93,8 +93,13 @@ class Walkthrough:
         except OSError as error:
             raise LiveError(f"port {self._profile.port} is not free: {error}") from error
         try:
+            self._day = date.today()  # one date: shown in the status bar and recorded
             with media_simulator(
-                self._profile, self._inventory, device, f"walkthrough {run_id}"
+                self._profile,
+                self._inventory,
+                device,
+                f"walkthrough {run_id}",
+                today=lambda: self._day,
             ) as simulator:
                 folder.mkdir(parents=True, exist_ok=False)
                 simulator.display.use_locale(locale)
@@ -174,7 +179,7 @@ class Walkthrough:
                 TOOL_DIRECTORY,
                 self._profile.fixture_revision,
                 self._profile.app_settings,
-                display_facts(self._profile, date.today()),
+                display_facts(self._profile, self._day),
             ),
             "scenes": shown,
             "wall_seconds": wall,

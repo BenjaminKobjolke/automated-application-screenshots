@@ -237,3 +237,21 @@ def test_recorder_fails_on_an_error_shown_before_recording(tmp_path: Path):
 
     with pytest.raises(LiveError, match="errors before recording"):
         _recorder_for(harness, tmp_path, 16.0).record(harness.out, "APP_IPHONE_61", "en-US")
+
+
+@needs_ffmpeg
+def test_validator_rejects_a_data_or_subtitle_track(tmp_path: Path):
+    encode_app_preview(
+        moving_clip(tmp_path / "raw.mov", "1206x2622"), 16.0, "APP_IPHONE_61", tmp_path / "a.mp4"
+    )
+    subtitles = tmp_path / "s.srt"
+    subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nhi\n")
+    tracked = tmp_path / "tracked.mp4"
+    ffmpeg.run(
+        ["-i", str(tmp_path / "a.mp4"), "-i", str(subtitles), "-map", "0", "-map", "1"]
+        + ["-c", "copy", "-c:s", "mov_text", str(tracked)]
+    )
+
+    issues = check_app_preview(tracked, "APP_IPHONE_61").issues
+
+    assert any("one video and one audio track" in issue for issue in issues)

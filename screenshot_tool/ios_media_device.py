@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import threading
 from collections.abc import Callable
 from datetime import date, datetime, time, timezone
 from pathlib import Path
@@ -152,19 +154,17 @@ class MediaDisplay:
 
     @staticmethod
     def _run_steps(steps: list[tuple[str, Callable[[], None]]]) -> bool:
-        """Run every step; True when all succeeded. An interruption is re-raised at the end."""
-        interrupted: BaseException | None = None
-        failed = False
-        for name, step in steps:
-            try:
-                step()
-            except SimulatorError as error:
-                failed = True
-                AppLogger.warning(f"could not restore simulator {name}: {error}")
-            except BaseException as error:  # noqa: BLE001 - finish restoring, then re-raise
-                failed = True
-                AppLogger.warning(f"simulator {name} not restored: interrupted")
-                interrupted = interrupted or error
+        """Run every step; True when all succeeded. An interruption is re-raised at the end.
+
+        The deadline's SIGALRM is held back until every step ran (each simctl call has its
+        own timeout); a pending alarm fires once the mask is lifted.
+        """
+        masked = _block_alarm()
+        try:
+            failed, interrupted = _each_step(steps)
+        finally:
+            if masked:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
         if interrupted is not None:
             raise interrupted
         return not failed
@@ -200,3 +200,26 @@ class MediaDisplay:
                 f"unreadable saved simulator settings {self._state_file.name}: {error}; "
                 "check the simulator by hand, then delete the file"
             ) from error
+
+
+def _block_alarm() -> bool:
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    return True
+
+
+def _each_step(steps: list[tuple[str, Callable[[], None]]]) -> tuple[bool, BaseException | None]:
+    interrupted: BaseException | None = None
+    failed = False
+    for name, step in steps:
+        try:
+            step()
+        except SimulatorError as error:
+            failed = True
+            AppLogger.warning(f"could not restore simulator {name}: {error}")
+        except BaseException as error:  # noqa: BLE001 - finish restoring, then re-raise
+            failed = True
+            AppLogger.warning(f"simulator {name} not restored: interrupted")
+            interrupted = interrupted or error
+    return failed, interrupted

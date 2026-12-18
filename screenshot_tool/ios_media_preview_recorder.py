@@ -93,8 +93,13 @@ class AppPreviewRecorder:
         except OSError as error:
             raise LiveError(f"port {profile.port} is not free: {error}") from error
         try:
+            self._day = date.today()  # one date: shown in the status bar and recorded
             with media_simulator(
-                profile, self._inventory, profile.device(slot), f"app preview {run_id}"
+                profile,
+                self._inventory,
+                profile.device(slot),
+                f"app preview {run_id}",
+                today=lambda: self._day,
             ) as simulator:
                 folder.mkdir(parents=True, exist_ok=False)
                 simulator.display.use_locale(locale)
@@ -103,8 +108,11 @@ class AppPreviewRecorder:
                 facts = simulator.facts
         finally:
             server.close()
-        last = profile.app_preview.steps[-1]
-        tail = last.seconds if last.action == "wait" else 0.0
+        tail = 0.0  # the closing waits: the screen is still, so simctl writes no frames
+        for step in reversed(profile.app_preview.steps):
+            if step.action != "wait":
+                break
+            tail += step.seconds
         check = encode_app_preview(
             folder / "raw.mov", wall, slot, folder / "app-preview.mp4", still_tail=tail
         )
@@ -125,7 +133,7 @@ class AppPreviewRecorder:
                 TOOL_DIRECTORY,
                 profile.fixture_revision,
                 profile.app_settings,
-                display_facts(profile, date.today()),
+                display_facts(profile, self._day),
             ),
             "wall_seconds": wall,
             "timeline": timeline,
