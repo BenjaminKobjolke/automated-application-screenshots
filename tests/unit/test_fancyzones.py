@@ -26,6 +26,7 @@ def test_no_running_process_has_no_side_effects(monkeypatch):
     popen.assert_not_called()
 
 
+@pytest.mark.windows
 def test_running_process_is_terminated_and_restarted(monkeypatch):
     command = ["C:/PowerToys.FancyZones.exe", "123"]
     proc = process(command)
@@ -47,6 +48,7 @@ def test_running_process_is_terminated_and_restarted(monkeypatch):
     )
 
 
+@pytest.mark.windows
 def test_running_process_is_restarted_when_block_raises(monkeypatch):
     command = ["FancyZones.exe", "123"]
     proc = process(command)
@@ -98,6 +100,7 @@ def test_does_not_start_duplicate_process(monkeypatch):
     popen.assert_not_called()
 
 
+@pytest.mark.windows
 def test_restart_error_is_logged_and_swallowed(monkeypatch):
     proc = process(["FancyZones.exe", "123"])
     monkeypatch.setattr(fancyzones, "_running", MagicMock(side_effect=[[proc], []]))

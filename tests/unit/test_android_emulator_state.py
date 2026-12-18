@@ -55,7 +55,7 @@ def test_avd_name_adb_timeout_names_command(tmp_path):
         emulator.avd_name("emulator-5554")
 
 
-def test_logcat_stops_without_shutting_down_reused_emulator(tmp_path, monkeypatch):
+def test_logcat_stops_without_shutting_down_reused_emulator(tmp_path, monkeypatch, stub_android_sdk):
     runner = MagicMock(spec=subprocess)
     logcat_process = MagicMock(spec=subprocess.Popen)
     logcat_process.poll.return_value = None

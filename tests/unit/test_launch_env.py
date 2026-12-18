@@ -29,6 +29,7 @@ DEMO = DemoSpec(id=3, name="tour-a")
 # --- the child environment -----------------------------------------------------
 
 
+@pytest.mark.windows
 def test_the_tools_own_virtualenv_is_dropped(monkeypatch):
     monkeypatch.setenv("VIRTUAL_ENV", r"C:\tool\.venv")
     monkeypatch.setenv("PATH", os.pathsep.join([r"C:\tool\.venv\Scripts", r"C:\Python313"]))

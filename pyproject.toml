@@ -58,3 +58,6 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "windows: checks Windows-only behaviour; reported as not run on other platforms",
+]

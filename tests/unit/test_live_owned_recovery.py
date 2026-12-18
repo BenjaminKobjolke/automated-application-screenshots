@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from live_owned_fakes import claim_owned
 from owned_recovery_fakes import FakeDevice, FakeRestore, owned_request
 
@@ -16,6 +18,9 @@ from screenshot_tool.live_recovery_types import ObligationStatus
 from screenshot_tool.live_reservations import ReservationState, ReservationStore
 from screenshot_tool.process_tree import ProcessIdentity
 
+# Every device action is a double; only the SDK program lookup needs a stable answer.
+pytestmark = pytest.mark.usefixtures("stub_android_sdk")
+
 
 def test_recovery_restores_stops_receipts_then_releases_and_is_idempotent(
     tmp_path: Path, monkeypatch
@@ -24,9 +29,7 @@ def test_recovery_restores_stops_receipts_then_releases_and_is_idempotent(
     store = ReservationStore(tmp_path / "reservations")
     server = ProcessIdentity(123, 5.0, "owned-server")
     claim_owned(folder, store, server=server)
-    assert store.update(
-        "Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
     SessionFile(1234, "private-control-token", server.pid, 5.0).write(folder)
     calls: list[str] = []
     finalize = store.finalize_recovery
@@ -86,9 +89,7 @@ def test_uncertain_attempt_returns_to_retryable_error_preserving_request_progres
 
     class PartlyFailingRestore(FakeRestore):
         def execute(self):
-            progress = self.progress.model_copy(
-                update={"uninstall_package": ObligationStatus.DONE}
-            )
+            progress = self.progress.model_copy(update={"uninstall_package": ObligationStatus.DONE})
             assert self.persist_progress(progress)
             raise RuntimeError("restoration did not finish")
 
@@ -135,9 +136,7 @@ def test_recovery_refuses_a_replacement_generation_without_device_effects(tmp_pa
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store, generation="generation-b")
-    assert store.update(
-        "Pixel_9_Demos", "generation-b", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-b", state=ReservationState.ERROR, ready=False)
     effects: list[str] = []
 
     result = recover_owned(
@@ -159,9 +158,7 @@ def test_recovery_refuses_a_changed_request_after_recovery_is_claimed(tmp_path: 
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store)
-    assert store.update(
-        "Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
     original = owned_request(package="com.example.one")
     binding = RecoveryBinding(
         owner=LiveOwner.parse("owner-a"),
@@ -185,13 +182,13 @@ def test_recovery_refuses_a_changed_request_after_recovery_is_claimed(tmp_path: 
     assert result.reply.reason.value == "request_mismatch"
 
 
-def test_retry_finishes_receipted_release_after_owner_marker_was_removed(tmp_path: Path, monkeypatch):
+def test_retry_finishes_receipted_release_after_owner_marker_was_removed(
+    tmp_path: Path, monkeypatch
+):
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store)
-    assert store.update(
-        "Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
     request = owned_request()
     binding = RecoveryBinding(LiveOwner.parse("owner-a"), "generation-a", folder, request)
     recovery_store = RecoveryStore(folder)

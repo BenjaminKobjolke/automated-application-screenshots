@@ -94,6 +94,7 @@ def test_relative_output_dir_resolves_against_the_config(tmp_path):
     assert settings.output_dir == str(tmp_path / "media")
 
 
+@pytest.mark.windows
 def test_absolute_output_dir_is_left_alone(tmp_path):
     settings = load(tmp_path, {**BASE, "output_dir": "D:/elsewhere/media"})
     assert settings.output_dir.replace("\\", "/").lower() == "d:/elsewhere/media"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from live_owned_fakes import claim_owned
 from owned_recovery_fakes import FakeDevice, FakeRestore, owned_request
 
@@ -13,14 +15,15 @@ from screenshot_tool.live_recovery_device import RecoveredDevice
 from screenshot_tool.live_recovery_types import RECOVERY_ATTEMPT_SECONDS
 from screenshot_tool.live_reservations import ReservationState, ReservationStore
 
+# Every device action is a double; only the SDK program lookup needs a stable answer.
+pytestmark = pytest.mark.usefixtures("stub_android_sdk")
+
 
 def test_all_null_request_checks_for_existing_device_without_boot_or_restore(tmp_path: Path):
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store)
-    assert store.update(
-        "Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
     opens: list[bool] = []
 
     class NoBootDevice:
@@ -54,9 +57,7 @@ def test_restoration_receives_only_the_attempt_budget_left_after_device_access(
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store)
-    assert store.update(
-        "Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False
-    )
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
     now = [1000.0]
     monkeypatch.setattr(live_recovery_attempt.time, "monotonic", lambda: now[0])
     budgets: list[float] = []
