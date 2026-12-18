@@ -22,6 +22,7 @@ from .app_logger import AppLogger
 from .demo_server import DemoServer
 from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_app_session import AppLaunch, IosAppSession, SceneCapture, SceneRequest
+from .ios_media_device import dedicated_device, prepare_display, restore_simulator
 from .ios_media_profile import MediaDevice, MediaLocale, MediaProfile
 from .ios_media_resume import (
     ANY_LOCALE,
@@ -121,25 +122,17 @@ class MediaBatch:
             return
         previous_appearance = ""
         try:
-            previous_appearance = control.appearance()
-            control.set_appearance(self._profile.appearance)
-            control.override_status_bar(self._profile.status_bar_time)
+            previous_appearance = prepare_display(control, self._profile)
             for locale in wanted:
                 self._capture_locale(directory, record, server, control, device, locale)
         except (LiveError, SimulatorError) as error:
             self._fail(directory, record, f"{ANY_LOCALE}/{device.slot}", error)
         finally:
-            _restore(control, previous_appearance, booted_here)
+            restore_simulator(control, previous_appearance, booted_here)
 
     def _dedicated(self, record: RunRecord, device: MediaDevice) -> SimulatorDevice:
-        """Resolve the slot's simulator; refuse a shared one or a switch within a run."""
-        resolved = self._inventory.resolve(device.simulator)
-        prefix = self._profile.dedicated_simulator_prefix
-        if not resolved.name.startswith(prefix):
-            raise LiveError(
-                f"simulator '{resolved.name}' is not dedicated to media (its name must start "
-                f"with '{prefix}'); installing would delete that simulator's app data"
-            )
+        """The slot's dedicated simulator; a run keeps one simulator per slot."""
+        resolved = dedicated_device(self._profile, self._inventory, device)
         used = record.simulators.setdefault(device.slot, resolved.udid)
         if used != resolved.udid:
             raise LiveError(f"this run used another simulator for {device.slot}; start a new run")
@@ -240,19 +233,3 @@ class MediaBatch:
             runtime=control.device.runtime_version,
             captured_at=utc_now(),
         )
-
-
-def _restore(control: SimulatorDeviceControl, appearance: str, booted_here: bool) -> None:
-    """Undo the batch's simulator changes; each step is attempted even if one fails."""
-    # simctl cannot read overrides back, so the status bar is cleared, not restored; the
-    # simulator is dedicated to media, so no one else's overrides are lost.
-    steps: list[tuple[str, Callable[[], None]]] = [("status bar", control.clear_status_bar)]
-    if appearance in ("light", "dark"):
-        steps.append(("appearance", lambda: control.set_appearance(appearance)))
-    if booted_here:
-        steps.append(("shutdown", control.shutdown))
-    for name, step in steps:
-        try:
-            step()
-        except SimulatorError as error:
-            AppLogger.warning(f"could not restore simulator {name}: {error}")

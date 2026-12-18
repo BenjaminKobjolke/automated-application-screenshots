@@ -1,10 +1,11 @@
 """Read-only doctor checks and the screenshot-ios-media command line."""
 
 import plistlib
+import socket
 from pathlib import Path
 
 from fake_simctl import PRO_UDID, RUNTIME, device
-from ios_media_helpers import Harness
+from ios_media_helpers import Harness, profile_data
 
 from screenshot_tool import ios_media_cli
 from screenshot_tool.ios_media_doctor import run_doctor
@@ -16,8 +17,15 @@ def _checks(harness: Harness, **kwargs) -> dict:
     return {check.name: check for check in checks}
 
 
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
 def test_doctor_passes_on_a_ready_mac_and_changes_nothing(tmp_path: Path):
-    harness = Harness(tmp_path)
+    # A free port: the real one may be held by a batch running on this host.
+    harness = Harness(tmp_path, profile_data(port=_free_port()))
 
     checks = _checks(harness, which=lambda name: f"/usr/bin/{name}", platform="darwin")
 
