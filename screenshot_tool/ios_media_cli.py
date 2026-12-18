@@ -2,6 +2,7 @@
 
 Commands never upload, publish or approve anything. ``run`` captures, validates and
 writes the review gallery; ``export`` is a separate step after the owner's review.
+``record`` writes a local walkthrough video (raw footage, preview, web variants).
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from .ios_media_review import write_review
 from .ios_media_run import RunError
 from .ios_media_slots import SLOT_SIZES
 from .ios_media_validate import validate_run
+from .ios_media_video import VideoError
+from .ios_media_walkthrough import Walkthrough
 from .ios_simulator import SimulatorError, SimulatorInventory
 from .live_types import LiveError
 
@@ -40,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("validate", "check a run against the profile and media contract"),
         ("review", "write the run's review gallery"),
         ("export", "write the updater media folder from a validated run"),
+        ("record", "record a walkthrough video of every scene for one slot and locale"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("--profile", type=Path, required=True)
@@ -51,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
             help="use another dedicated simulator (exact name or UDID) for a slot",
         )
         command.add_argument("--app-bundle", type=Path, help="override the profile's app bundle")
+        if name == "record":
+            command.add_argument("--out", type=Path, required=True, help="output root")
+            command.add_argument("--slot", required=True)
+            command.add_argument("--locale", required=True)
+            command.add_argument("--dwell", type=float, default=3.0, help="seconds per scene")
         if name in ("capture", "run"):
             command.add_argument("--out", type=Path, required=True, help="output root")
             command.add_argument("--resume", metavar="RUN_ID")
@@ -70,7 +79,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         profile = load_profile(args.profile, _overrides(args.simulator), args.app_bundle)
         return _dispatch(args, profile)
-    except (ProfileError, RunError, ExportError, SimulatorError, LiveError) as error:
+    except (ProfileError, RunError, ExportError, SimulatorError, LiveError, VideoError) as error:
         AppLogger.error(str(error))
         return EXIT_PROBLEMS if not isinstance(error, ProfileError) else EXIT_USAGE
 
@@ -92,6 +101,12 @@ def _dispatch(args: argparse.Namespace, profile: MediaProfile) -> int:
         if args.command == "capture":
             return EXIT_OK if result.complete else EXIT_PROBLEMS
         return _check_and_review(profile, result.run_directory)
+    if args.command == "record":
+        video = Walkthrough(profile, SimulatorInventory()).record(
+            args.out, args.slot, args.locale, args.dwell
+        )
+        AppLogger.info(f"video written to {video.folder} (receipt {video.receipt.name})")
+        return EXIT_OK
     if args.command in ("validate", "review"):
         return _check_and_review(profile, args.run, write=args.command == "review")
     exported = export_run(profile, args.run, args.export, args.replace)

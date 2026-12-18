@@ -118,6 +118,29 @@ class IosAppSession:
 
     def capture(self, request: SceneRequest, target: Path) -> SceneCapture:
         """Navigate, verify text, render the app frame, then capture natively."""
+        return capture_native_scene(
+            self._require_link(),
+            self._device,
+            request.scene,
+            target,
+            navigate=self._navigate(request),
+            expected_text=request.expected_text,
+        )
+
+    def show(self, request: SceneRequest) -> tuple[str, ...]:
+        """Navigate to a scene and check its text, without capturing (for videos)."""
+        link = self._require_link()
+        link.request(self._navigate(request), "navigated", _COMMAND_TIMEOUT_S)
+        return _check_text(link, request.scene, request.expected_text)
+
+    def stop(self) -> None:
+        """Close the connection and stop the app this session launched."""
+        self._link = None
+        if self._bundle_id is not None:
+            self._device.terminate(self._bundle_id)
+            self._bundle_id = None
+
+    def _navigate(self, request: SceneRequest) -> dict[str, object]:
         # The connector prepares the session on every navigation from these settings.
         navigate: dict[str, object] = {
             "command": "navigate",
@@ -126,21 +149,7 @@ class IosAppSession:
         }
         if request.section is not None:
             navigate["section"] = request.section
-        return capture_native_scene(
-            self._require_link(),
-            self._device,
-            request.scene,
-            target,
-            navigate=navigate,
-            expected_text=request.expected_text,
-        )
-
-    def stop(self) -> None:
-        """Close the connection and stop the app this session launched."""
-        self._link = None
-        if self._bundle_id is not None:
-            self._device.terminate(self._bundle_id)
-            self._bundle_id = None
+        return navigate
 
     def _require_link(self) -> LiveAppLink:
         if self._link is None:
