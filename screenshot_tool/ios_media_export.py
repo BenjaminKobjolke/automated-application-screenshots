@@ -52,6 +52,10 @@ def export_run(
     destination = media_root / profile.version
     if destination.exists() and not replace:
         raise ExportError(f"{destination} exists; pass --replace to move it aside")
+    record = candidate_path(export_root, profile.version)
+    if record.exists() and not destination.exists():
+        # Checked before anything is written, so a refused export changes nothing.
+        raise ExportError(f"{record} exists without its export; move it away first")
     media_root.mkdir(parents=True, exist_ok=True)
     staging = media_root / f".{profile.version}.{secrets.token_hex(4)}.staging"
     try:

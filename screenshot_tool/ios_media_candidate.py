@@ -95,16 +95,19 @@ def verify_export(
         issues.append(f"{SETS_FILE} differs from what the profile exports (sets, order or fields)")
     record = load_run(run_directory)
     listed = set()
+    absent = []
     for entry in sets.get("sets", []):
         for name in entry.get("files", []):
             listed.add(name)
-            locale, slot, scene = entry["locale"], entry["displayType"], Path(name).stem
-            receipt = record.receipt(locale, slot, scene)
             path = destination / name
+            if not path.is_file():
+                absent.append(name)
+                issues.append(f"{name}: missing")
+                continue
+            scene = Path(name).stem
+            receipt = record.receipt(entry.get("locale"), entry.get("displayType"), scene)
             if receipt is None:
                 issues.append(f"{name}: no capture of this run")
-            elif not path.is_file():
-                issues.append(f"{name}: missing")
             elif file_sha256(path) != receipt.sha256:
                 issues.append(f"{name}: bytes differ from the reviewed capture")
     extra = sorted(
@@ -115,7 +118,8 @@ def verify_export(
         and p.relative_to(destination).as_posix() not in listed
     )
     issues += [f"{name}: not listed in {SETS_FILE}" for name in extra]
-    digest = media_digest(sets_file) if not any("missing" in i for i in issues) else None
+    # The digest frames every listed file, so it exists only when all of them do.
+    digest = media_digest(sets_file) if not absent else None
     candidate = candidate_path(export_root, profile.version)
     if candidate.is_file() and digest is not None:
         recorded = json.loads(candidate.read_text("utf-8")).get("media_digest", {}).get("value")

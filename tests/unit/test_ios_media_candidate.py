@@ -116,6 +116,19 @@ def test_a_stray_candidate_record_blocks_a_fresh_export(exported):
 
     with pytest.raises(ExportError, match="exists without its export"):
         export_run(harness.profile(), run, other)
+    assert not (other / "media").exists()  # refused before anything was written
+
+
+def test_verify_reports_an_absent_unknown_file_without_crashing(exported):
+    harness, run, root, result = exported
+    sets = json.loads(result.sets_file.read_text())
+    sets["sets"][0]["files"].append("en-US/APP_IPHONE_61/04-not-captured.png")
+    result.sets_file.write_text(json.dumps(sets))
+
+    issues, digest = verify_export(harness.profile(), run, root)
+
+    assert "en-US/APP_IPHONE_61/04-not-captured.png: missing" in issues
+    assert digest is None
 
 
 def test_cli_verify_prints_the_digest(exported, caplog):
