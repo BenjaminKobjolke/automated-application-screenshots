@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
+
+import psutil
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
 from screenshot_tool.android_emulator_host import emulator_command
@@ -17,8 +20,11 @@ from screenshot_tool.live_recovery_device_identity import (
     is_emulator_serial,
     port_is_available,
     process_serial,
+    refuse_same_avd_devices,
+    refuse_same_avd_processes,
     stop_spawned_child,
 )
+from screenshot_tool.live_recovery_prior import launched_survivors, resolve_prior_recovery
 from screenshot_tool.live_recovery_types import (
     RECOVERY_ADB_CALL_SECONDS,
     RECOVERY_ATTEMPT_SECONDS,
@@ -115,6 +121,13 @@ class RecoveryDevice:
         """Fence the prior server and reuse the exact AVD, optionally without booting."""
         self._fence_server()
         inventory = self._device_inventory()
+        self._prior_recovery_emulator, self._prior_recovery_serial = resolve_prior_recovery(
+            self._prior_recovery_emulator,
+            self._prior_recovery_serial,
+            self._avd,
+            self._process_scan,
+            self._persist_resources,
+        )
         for identity, serial in (
             (self._prior_recovery_emulator, self._prior_recovery_serial),
             (self._original_emulator, self._original_serial),
@@ -123,8 +136,8 @@ class RecoveryDevice:
             if reused is not None:
                 return reused
         self._require_recorded_resources_gone(inventory)
-        self._refuse_same_avd_devices(inventory)
-        self._refuse_same_avd_processes()
+        refuse_same_avd_devices(inventory, self._avd, self._read_avd_name)
+        refuse_same_avd_processes(self._avd, self._process_scan)
         if not boot_if_missing:
             return None
         return self._cold_boot(inventory)
@@ -186,6 +199,7 @@ class RecoveryDevice:
         self._launched_process = self._runner.Popen(
             command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
+        identity: ProcessIdentity | None = None
         try:
             identity = ProcessIdentity.capture(self._launched_process.pid, self._avd)
             observation = observe_process(identity)
@@ -210,7 +224,11 @@ class RecoveryDevice:
             self._launched_process = None
             return RecoveredDevice(serial, identity, launched=True)
         except Exception:
-            stop_spawned_child(self._launched_process)
+            survivors: list[psutil.Process] = []
+            if identity is not None:
+                with contextlib.suppress(LiveError):
+                    survivors = [process for _child, process in launched_survivors(identity, self._avd, self._process_scan)]
+            stop_spawned_child(self._launched_process, survivors=survivors)
             self._launched_process = None
             raise
 
@@ -232,7 +250,8 @@ class RecoveryDevice:
             inventory = self._device_inventory(max_wait=self._remaining_boot())
             if serial in inventory:
                 if inventory[serial] != "device":
-                    raise LiveError("recovery emulator device is offline")
+                    self._sleep(min(_POLL_SECONDS, self._remaining_boot()))
+                    continue
                 return
             self._sleep(min(_POLL_SECONDS, self._remaining_boot()))
         raise LiveError("recovery emulator boot timed out")
@@ -260,21 +279,6 @@ class RecoveryDevice:
             serial,
             timeout=min(RECOVERY_ADB_CALL_SECONDS, self._remaining()),
         )
-
-    def _refuse_same_avd_processes(self) -> None:
-        for identity in self._process_scan(self._avd):
-            observation = observe_process(identity)
-            if observation.kind is ProcessObservationKind.UNREADABLE:
-                raise LiveError("recovery process inventory is unreadable")
-            if observation.kind is ProcessObservationKind.MATCHING:
-                raise LiveError("reserved AVD is occupied by an unowned emulator")
-
-    def _refuse_same_avd_devices(self, inventory: dict[str, str]) -> None:
-        for serial, state in inventory.items():
-            if state != "device":
-                raise LiveError("an offline emulator makes recovery ownership ambiguous")
-            if self._read_avd_name(serial) == self._avd:
-                raise LiveError("reserved AVD is occupied by an unowned emulator")
 
     def _remaining(self) -> float:
         remaining = self._deadline - self._clock()

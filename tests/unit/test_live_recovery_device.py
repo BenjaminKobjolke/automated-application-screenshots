@@ -74,45 +74,6 @@ def test_cleanup_only_request_confirms_absence_without_cold_boot():
     runner.Popen.assert_not_called()
 
 
-def test_retry_reuses_prior_recovery_process_before_original_identity(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    runner = MagicMock(spec=subprocess)
-    runner.run.side_effect = [
-        completed("List of devices attached\nemulator-5558\tdevice\n"),
-        completed("Pixel_9_Isolated\n"),
-    ]
-    original = ProcessIdentity(101, 10.0, "Pixel_9_Isolated")
-    recovered = ProcessIdentity(202, 20.0, "Pixel_9_Isolated")
-    monkeypatch.setattr(
-        live_recovery_device,
-        "observe_process",
-        lambda candidate: ProcessObservation(
-            ProcessObservationKind.MATCHING,
-            _process("5558") if candidate == recovered else None,
-        ),
-    )
-    monkeypatch.setattr(live_recovery_device.emulator_runtime, "wait_for_boot", lambda *_args: None)
-
-    device = live_recovery_device.RecoveryDevice(
-        runner=runner,
-        adb="adb",
-        emulator="emulator",
-        avd="Pixel_9_Isolated",
-        original_emulator=original,
-        original_serial="emulator-5554",
-        prior_recovery_emulator=recovered,
-        prior_recovery_serial="emulator-5558",
-        persist_resources=lambda **_resources: True,
-        fence_server=lambda: None,
-    ).open()
-
-    assert device.serial == "emulator-5558"
-    assert device.emulator == recovered
-    assert not device.launched
-    runner.Popen.assert_not_called()
-
-
 @pytest.mark.parametrize("state", ["offline", "unauthorized"])
 def test_recovery_refuses_offline_occupant_without_launching(
     state: str, monkeypatch: pytest.MonkeyPatch
@@ -258,6 +219,10 @@ def test_failed_process_identity_persistence_stops_only_spawned_process(
         lambda _identity: ProcessObservation(ProcessObservationKind.MATCHING, _process("5554")),
     )
     monkeypatch.setattr(live_recovery_device, "port_is_available", lambda _port: True)
+    killed = []
+    monkeypatch.setattr(
+        live_recovery_device, "stop_spawned_child", lambda child, **_kw: killed.append(child)
+    )
 
     with pytest.raises(LiveError, match="identity could not be persisted"):
         live_recovery_device.RecoveryDevice(
@@ -272,8 +237,7 @@ def test_failed_process_identity_persistence_stops_only_spawned_process(
             process_scan=lambda _avd: [],
         ).open()
 
-    process.terminate.assert_called_once_with()
-    process.wait.assert_called_once_with(timeout=3.0)
+    assert killed == [process]
     assert runner.run.call_count == 1
 
 

@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import socket
 import subprocess
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import psutil
 
 from screenshot_tool.live_types import LiveError
-from screenshot_tool.process_tree import ProcessIdentity
+from screenshot_tool.process_tree import (
+    ProcessIdentity,
+    ProcessObservationKind,
+    kill_process_tree,
+    observe_process,
+)
 
 _PROCESS_STOP_SECONDS = 3.0
 _EMULATOR_PROCESS_PREFIXES = ("emulator", "qemu-system")
@@ -25,16 +31,40 @@ class RecoveryLaunchHost:
         return self.executable
 
 
-def stop_spawned_child(process: subprocess.Popen[str] | None) -> None:
-    """Stop only the Popen handle created by the current recovery attempt."""
-    if process is None or process.poll() is not None:
-        return
-    process.terminate()
-    try:
+def refuse_same_avd_processes(avd: str, scan: Callable[[str], Sequence[ProcessIdentity]]) -> None:
+    """Refuse a cold boot while any live, readable emulator process uses the AVD."""
+    for identity in scan(avd):
+        observation = observe_process(identity)
+        if observation.kind is ProcessObservationKind.UNREADABLE:
+            raise LiveError("recovery process inventory is unreadable")
+        if observation.kind is ProcessObservationKind.MATCHING:
+            raise LiveError("reserved AVD is occupied by an unowned emulator")
+
+
+def refuse_same_avd_devices(
+    inventory: dict[str, str],
+    avd: str,
+    read_avd_name: Callable[[str], str],
+) -> None:
+    """Refuse a cold boot while an offline or same-AVD ADB device is listed."""
+    for serial, state in inventory.items():
+        if state != "device":
+            raise LiveError("an offline emulator makes recovery ownership ambiguous")
+        if read_avd_name(serial) == avd:
+            raise LiveError("reserved AVD is occupied by an unowned emulator")
+
+
+def stop_spawned_child(
+    process: subprocess.Popen[str] | None,
+    *,
+    survivors: Sequence[psutil.Process] = (),
+) -> None:
+    """Stop only the process tree and survivors launched by this recovery attempt."""
+    if process is not None and process.poll() is None:
+        kill_process_tree(process.pid)
         process.wait(timeout=_PROCESS_STOP_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=_PROCESS_STOP_SECONDS)
+    for survivor in survivors:
+        kill_process_tree(survivor)
 
 
 def process_serial(process: psutil.Process, avd: str) -> str | None:
