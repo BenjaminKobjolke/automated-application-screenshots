@@ -164,3 +164,12 @@ def test_offline_commands_never_touch_a_simulator(exported, monkeypatch, command
     assert (
         ios_media_cli.main([command, "--profile", str(harness.profile_path), *args[command]]) == 0
     )
+
+
+def test_the_updaters_own_test_vector():
+    """MEDIA_CONTRACT.md's vector (updater 3e1e5b1): sets.json, a.png = b"AB", b.png = b"C"."""
+    root = Path(__file__).parent / "data" / "media_digest_vector_updater"
+    assert (root / "en-US/APP_IPHONE_61/a.png").read_bytes() == b"AB"
+    assert media_digest(root / "sets.json") == (
+        "f3810d407b652919048540045e9a8db69836d086f1c5570b8a0d3220db599ff9"
+    )
