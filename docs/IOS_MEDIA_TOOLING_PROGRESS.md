@@ -389,3 +389,41 @@ the basename `test_android_document_picker.py`. That is pre-existing; run `tests
 
 All the "GoRabbits Media" simulators are shut down. Two were created for coverage: "iPhone 14
 Pro (iOS 16.4)" and "iPhone SE (3rd generation)".
+
+### Closing check (updater head d9e8a133)
+
+- **Combined commit:** `007edd2e` (tree 90c7f0250c70), unreferenced, with parents media b2faf34b
+  and release d9e8a133, the updater's latest head. It includes every fix from 73d1678c
+  through 389acccf. It is checked out detached at `build/combined-wt`. Nothing was merged.
+- **Run:** `build/ios_store_media/final/runs/20261218T205558Z-d9d1`, exported to
+  `final/candidates/20261218T205558Z-d9d1`.
+  - The bound app source is `007edd2e`, clean.
+  - The tool is 2e73469, marked dirty only by the untracked handoff file, which must stay
+    uncommitted.
+  - App build `1.0.0 (726) 404d6b6ab50d8cf5`.
+  - 12/12 shots; validate, export and verify pass.
+  - mediaDigest `75dda681…67fb9`, byte-identical to cea4 and to e44869bf.
+- **App Previews:** `final/app-previews/`:
+  - `20261218T210324Z-6821` (iPhone en)
+  - `20261218T210550Z-8dec` (iPhone de)
+  - `20261218T210818Z-7f8a` (iPad en)
+  - `20261218T211102Z-dea2` (iPad de)
+
+  All pass the local checks. Contact sheet: `final/frames/all.png`, one frame every 2 s.
+- **"Suggestions could not be loaded" / "Vorschläge konnten nicht geladen werden":** absent.
+  - It is not in any matched text of the 12 shots (`run.json`).
+  - It is not in any sampled preview frame.
+  - No scene opens the onboarding chooser that shows it.
+- **openHome (A6) from the updater:** documented, not changed. `openHome` uses
+  `popUntil(isFirst)`, so a demo that starts at `/welcome` would land on Welcome.
+  - The media fixture seeds a guest with onboarding completed, so its start route is Home
+    and `popUntil(isFirst)` lands on Home.
+  - Every capture also checks Home's text.
+  - Live demos that start at `/welcome` should use `openFreshHome`. That is shared demo code
+    and is left to the app owner.
+- **Android and Windows integration failures:** to be verified later on Windows, where the
+  Android SDK and Windows APIs exist. Run
+  `uv run pytest tests/integration tests/unit` there, folder by folder, because of the
+  duplicate basename. Expect 7 Android owned-emulator failures (`shutdown_unconfirmed`) on
+  this SDK-less Mac. `test_fancyzones_pause` is now Windows-only. No separate Android work
+  was started.

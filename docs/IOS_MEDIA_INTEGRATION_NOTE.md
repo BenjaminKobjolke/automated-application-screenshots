@@ -138,3 +138,24 @@ These were reported to the updater session; status after its fixes:
   - Pro Max on iOS 26.3: 6 shots, validated;
   - iOS 16.4: the app runs, but simctl status-bar overrides are not drawn there;
   - iPhone SE: the layout holds.
+
+## Closing check against updater head d9e8a133 (latest)
+
+- **Combined commit:** `007edd2e` (media b2faf34b + release d9e8a133), unreferenced and
+  detached. Nothing was merged.
+- **Run:** `build/ios_store_media/final/runs/20261218T205558Z-d9d1`, with the candidate at
+  `final/candidates/20261218T205558Z-d9d1`.
+  - mediaDigest `75dda681b663c50b134e5197c85b0d14d98bab27d75e0428c1a69292e1067fb9`,
+    unchanged and byte-identical to cea4.
+  - Verify passes.
+  - The bound app source is 007edd2e, clean.
+- **Final App Previews:** these supersede both earlier sets, and all pass the local checks:
+  - iPhone en `final/app-previews/20261218T210324Z-6821`
+  - iPhone de `20261218T210550Z-8dec`
+  - iPad en `20261218T210818Z-7f8a`
+  - iPad de `20261218T211102Z-dea2`
+- **"Suggestions could not be loaded":** absent from all 12 shots and from every sampled
+  preview frame.
+- **openHome (A6):** documented, not changed. The fixture starts on Home as a guest with
+  onboarding completed, so `popUntil(isFirst)` is correct there. Demos that start at
+  `/welcome` should use `openFreshHome`; that is the app owner's decision.
