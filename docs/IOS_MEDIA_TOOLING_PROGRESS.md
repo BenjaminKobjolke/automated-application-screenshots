@@ -79,6 +79,10 @@ node 20.17 (nvm).
 - Icon round trip in the worktree with the real `flutter_launcher_icons`: `regenerate` changed
   nothing (deterministic); fixture art import changed only the iOS source and 25 catalog files;
   importing the exported original back (`--allow-smooth`) left the repository byte-identical.
+- Release build of the app worktree (`flutter build ios --release --no-codesign`): the App
+  binary has no fixture symbols or fictional data (`MediaFixture`, `main_fixture`,
+  `FixtureSeeder`, `FixtureNetworkGuard`, `ensureFixtureDebugBuild`, `Morgenspaziergang`: 0
+  hits; the single "Morning walk" is the existing widget gallery's sample sentence).
 - Translator `--plan` on the app strings (no key, nothing written): found German
   `feed.this_period` filed under the wrong key; fixed (bd05549b), en/de now 1631/1631 keys.
 
@@ -137,7 +141,7 @@ No real service was contacted: no upload, App Store Connect, translation API or 
 
 ## Next step
 
-Second adversarial review of the work after 2a47916, then the final report.
+Third review (of the second-review fixes), then the final report.
 
 ## Log
 
@@ -153,3 +157,13 @@ Second adversarial review of the work after 2a47916, then the final report.
   2458339 and app 7796ab15.
 - Translator exact locales (891a340); app profile, InfoPlist test, icon adapter, umlaut and
   key fixes; full matrix, export and consumer checks; video; live iteration; runbooks.
+- Second adversarial review: 3 important, 12 minor. Fixed: whole-bundle build identity
+  (Dart-only rebuilds were not detected), icon tool now restores other platforms and survives
+  Ctrl-C, appearance restored on status-bar failure, recording start wait on the raw fd,
+  ffmpeg errors as VideoError, path shortening for bundle/profile, stricter simulator prefix,
+  translator messages printed again, atomic XML, `--plan` refused with overrides/HTML
+  (tool b17db3c, app 02cdf76a, translator 3ae0b2a). Accepted as is: readiness of a
+  concurrently shut-down device may wait the full timeout (M6); a scoped `capture` exits 1
+  while shots elsewhere are missing (M8, intended: the run is not complete); base mode now
+  translates only the first of targets sharing a base language and matches case-insensitively
+  (M9, documented; before, both raced on one file).

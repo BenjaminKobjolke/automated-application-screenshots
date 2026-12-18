@@ -50,7 +50,8 @@ machine paths, simulator UDIDs or credentials belong in it.
   `APP_IPAD_PRO_3GEN_129`) to a simulator by exact name or UDID; `--simulator SLOT=NAME`
   overrides one for a run. `booted`, unknown, unavailable or duplicate names are refused.
 - **Every simulator must be dedicated to media**: its name must start with
-  `dedicated_simulator_prefix`. Each locale uninstalls and reinstalls the app, which deletes
+  `dedicated_simulator_prefix` (at least 4 characters and not a prefix of default `iPhone…`/`iPad…`
+  names). Each locale uninstalls and reinstalls the app, which deletes
   its data on that simulator, so the tool refuses any other simulator (and `doctor` reports it).
 - Every scene needs `expected_text` per locale. Frame agreement alone cannot tell a red Flutter
   error screen from the real screen, because both frames show the same error.
@@ -60,7 +61,7 @@ machine paths, simulator UDIDs or credentials belong in it.
 
 | Command | What it does |
 |---|---|
-| `doctor` | Read-only: macOS, `xcrun`, `ffprobe`, app bundle (bundle id, simulator build, version, executable hash), port free, simulators resolve and are dedicated. |
+| `doctor` | Read-only: macOS, `xcrun`, `ffprobe`, app bundle (bundle id, simulator build, version, content hash of the whole bundle), port free, simulators resolve and are dedicated. |
 | `plan` | Lists every shot (slot, locale, scene, expected text). No side effects. |
 | `capture` | Captures into a new run, or `--resume RUN_ID`; `--slot` / `--locale` filter (unknown values are errors). Exit 0 only when every profile shot is captured. |
 | `run` | `capture`, then `validate` and the review gallery. |
@@ -102,7 +103,8 @@ cleared; the simulator is dedicated, so nobody else's overrides are lost).
 
 `<out>/runs/<run-id>/run.json` (written atomically after every scene) holds one receipt per
 shot: file, sha256, size, frame agreement, matched text, simulator and runtime. The run is
-bound to the profile file (sha256), the app build (version, build number and executable hash)
+bound to the profile file (sha256), the app build (version, build number and a hash of every bundle file except the code
+signature; a Flutter debug `Runner` is only a stub, so Dart-only rebuilds must change it too)
 and one simulator UDID per slot. `--resume RUN_ID` captures only shots whose receipt is missing
 or whose file no longer has the recorded hash; it refuses a changed profile, a rebuilt app or
 another simulator for a slot, keeps failures outside its `--slot`/`--locale` filter and removes
