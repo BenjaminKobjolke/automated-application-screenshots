@@ -23,6 +23,7 @@ class EmulatorLifecycleHost(Protocol):
     """Driver state and operations needed by emulator lifecycle coordination."""
 
     _runner: CommandRunner
+    _launch_environment: dict[str, str]
     _process: subprocess.Popen[str] | None
     _serial: str | None
     _owns_emulator: bool

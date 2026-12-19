@@ -19,6 +19,7 @@ from screenshot_tool.emulator_health import (
     package_manager_seconds,
     restart_degraded,
 )
+from screenshot_tool.emulator_process import launch_emulator
 from screenshot_tool.live_types import LiveError
 
 _STAY_ON_SETTING = "stay_on_while_plugged_in"
@@ -68,7 +69,9 @@ def ensure_emulator(
     command = emulator_command(host, avd, headless, gpu)
     output = host._logs.open_emulator_output() if host._logs is not None else subprocess.DEVNULL
     host.claim.require_available(avd)
-    host._process = host._runner.Popen(command, stdout=output, stderr=output)
+    host._process = launch_emulator(
+        host._runner, command, host._launch_environment, stdout=output, stderr=output
+    )
     host._owns_emulator = True
     host._serial = host._wait_for_serial(timeout, ignore=listed)
     host._wait_for_boot(host._serial, timeout)

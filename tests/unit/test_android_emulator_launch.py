@@ -86,6 +86,8 @@ def test_ensure_starts_and_owns_headless_emulator(tmp_path: Path):
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=emulator._launch_environment,
+        cwd=os.getcwd(),
     )
     emulator.stop()
     runner.run.assert_any_call(

@@ -154,6 +154,7 @@ def _emulator(args: list[str]) -> int:
     serial = f"emulator-{serial_number}"
     running = _running() / serial
     _log(f"start {avd} {serial} {' '.join(args)}")
+    _log(f"launch-path {os.environ.get('PATH', '')}")
     source = _state() / "snapshots" / avd if "-no-snapshot-load" not in args else _disk(avd)
     runtime = _state() / "runtime" / serial
     runtime.mkdir(parents=True, exist_ok=True)

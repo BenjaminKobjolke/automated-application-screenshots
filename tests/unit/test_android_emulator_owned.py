@@ -116,7 +116,41 @@ def test_owned_ensure_does_not_use_package_manager_on_another_avd(
 
     assert runner.Popen.call_count == 1
     assert runner.Popen.call_args.args[0][1:5] == ["-avd", "Pixel_9_Isolated", "-port", "5556"]
+    assert runner.Popen.call_args.kwargs["env"] == emulator._launch_environment
+    assert runner.Popen.call_args.kwargs["cwd"]
     assert store.held_avd("Pixel_9_Isolated").serial == "emulator-5556"
+
+
+def test_owned_launch_uses_cleaned_explicit_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sdk = fake_sdk(tmp_path / "sdk")
+    bundle = tmp_path / "fman"
+    (bundle / "_internal").mkdir(parents=True)
+    (bundle / "fman.exe").touch()
+    runner, _store, emulator = _owned_emulator(tmp_path)
+    emulator = AndroidEmulator(
+        runner=runner,
+        environ={"PATH": str(bundle), "ANDROID_HOME": str(sdk), "CUSTOM_SETTING": "keep"},
+        claim=emulator.claim,
+    )
+    monkeypatch.setattr(emulator, "device_states", lambda _timeout=None: {})
+    monkeypatch.setattr(emulator, "_wait_for_serial", lambda *_args, **_kwargs: "emulator-5556")
+    monkeypatch.setattr(emulator, "avd_name", lambda _serial: "Pixel_9_Isolated")
+    monkeypatch.setattr(emulator, "_wait_for_boot", lambda *_args: None)
+    monkeypatch.setattr(emulator, "_keep_awake", lambda _serial: None)
+    monkeypatch.setattr(android_emulator_owned, "port_is_available", lambda _port: True)
+    runner.run.return_value = completed("List of devices attached\n")
+    process = MagicMock(spec=subprocess.Popen)
+    process.pid = 999999
+    process.poll.return_value = None
+    runner.Popen.return_value = process
+    monkeypatch.setattr(_CAPTURE, _fake_capture)
+
+    emulator.ensure("Pixel_9_Isolated", headless=True, timeout=1)
+
+    child_environment = runner.Popen.call_args.kwargs["env"]
+    assert str(bundle) not in child_environment.get("PATH", "")
+    assert child_environment["CUSTOM_SETTING"] == "keep"
+    assert child_environment["ANDROID_HOME"] == str(sdk)
 
 
 def test_emulator_launched_into_fenced_generation_is_killed_through_its_handle(

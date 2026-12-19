@@ -9,6 +9,8 @@ import pytest
 from android_fakes import completed, env_with_sdk, fake_sdk
 
 from screenshot_tool.android_emulator import AndroidEmulator
+from screenshot_tool.android_sdk import find_sdk_program
+from screenshot_tool.emulator_launch_environment import build_emulator_environment
 
 
 def test_resolves_from_path_first(tmp_path: Path):
@@ -53,6 +55,32 @@ def test_android_home_wins_over_android_sdk_root(tmp_path: Path):
     )
 
     assert emulator._adb_path().startswith(str(home))
+
+
+def test_clean_environment_preserves_sdk_discovery_precedence(tmp_path: Path):
+    home = fake_sdk(tmp_path / "home")
+    sdk_root = fake_sdk(tmp_path / "sdk-root")
+    path_dir = tmp_path / "path"
+    path_dir.mkdir()
+    suffix = ".exe" if os.name == "nt" else ""
+    path_adb = path_dir / f"adb{suffix}"
+    path_adb.touch()
+    if os.name != "nt":
+        path_adb.chmod(0o755)
+    original = {
+        "PATH": str(path_dir),
+        "ANDROID_HOME": str(home),
+        "ANDROID_SDK_ROOT": str(sdk_root),
+        "CUSTOM_SETTING": "preserve",
+    }
+    cleaned = build_emulator_environment(original)
+
+    assert Path(find_sdk_program("adb", "platform-tools", cleaned)).samefile(path_adb)
+    assert find_sdk_program("emulator", "emulator", {
+        **cleaned,
+        "PATH": "",
+    }).startswith(str(home))
+    assert cleaned["CUSTOM_SETTING"] == "preserve"
 
 
 def test_missing_program_error_names_program_and_locations(tmp_path: Path):

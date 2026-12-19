@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from screenshot_tool.live_control import SessionFile
@@ -114,7 +115,8 @@ def _recover_owned_locked(
     if isinstance(record, RecoveryResult):
         return record
     attempt = RecoveryAttempt(
-        binding, store, recovery_store, current, record, device_factory, restore_factory, stopper
+        binding, store, recovery_store, current, record, device_factory, restore_factory, stopper,
+        environment=dict(os.environ),
     )
     return run_attempt(attempt)
 
