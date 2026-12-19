@@ -93,7 +93,8 @@ def test_a_lock_left_by_a_killed_process_does_not_block(tmp_path: Path):
             "-c",
             "import os\n"
             "from screenshot_tool.ios_media_ownership import SimulatorLock\n"
-            f"SimulatorLock({PRO_UDID!r}, 'killed run').acquire()\n"
+            f"lock = SimulatorLock({PRO_UDID!r}, 'killed run')\n"
+            "lock.acquire()\n"
             "os._exit(9)",
         ],
         env={**os.environ},
