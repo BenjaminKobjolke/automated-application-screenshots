@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import plistlib
+import sys
 from pathlib import Path
 
+import pytest
 from fake_ios_app import FakeIosApp
 from fake_simctl import FakeSimctl
 
@@ -14,6 +16,11 @@ from screenshot_tool.demo_server import DemoServer
 from screenshot_tool.ios_media_capture import MediaBatch
 from screenshot_tool.ios_media_profile import MediaProfile, load_profile
 from screenshot_tool.ios_simulator import SimulatorInventory
+
+needs_posix_signals = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="needs POSIX signals and pipe polling; the iOS media tool only runs on macOS",
+)
 
 BUNDLE_ID = "de.example.app"
 TEXT = {"en": ["Morning walk", "Today"], "de": ["Morgenspaziergang", "Heute"]}

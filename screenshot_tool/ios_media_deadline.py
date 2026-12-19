@@ -11,11 +11,10 @@ from __future__ import annotations
 import signal
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import FrameType
-
-from .live_types import LiveError
 
 # Generous: a full batch of every locale and slot takes well under an hour.
 DEFAULT_MINUTES = {"capture": 120.0, "run": 120.0, "record": 30.0}
@@ -31,13 +30,18 @@ class DeadlineExceeded(BaseException):
 
 @contextmanager
 def deadline(minutes: float | None, what: str) -> Iterator[None]:
-    """Raise ``DeadlineExceeded`` after ``minutes`` (no limit for ``None`` or off the main thread)."""
-    if not minutes or threading.current_thread() is not threading.main_thread():
+    """Raise ``DeadlineExceeded`` after ``minutes`` (no limit for ``None`` or off the main thread).
+
+    There is also no limit on Windows, which has no ``SIGALRM`` and no simulator.
+    A real-time timer that was already running continues afterwards.
+    """
+    if (
+        not minutes
+        or sys.platform == "win32"
+        or threading.current_thread() is not threading.main_thread()
+    ):
         yield
         return
-
-    if sys.platform == "win32":
-        raise LiveError("Timed iOS simulator operations require macOS")
 
     def expire(_signum: int, _frame: FrameType | None) -> None:
         raise DeadlineExceeded(
@@ -46,9 +50,14 @@ def deadline(minutes: float | None, what: str) -> Iterator[None]:
         )
 
     previous = signal.signal(signal.SIGALRM, expire)
-    signal.setitimer(signal.ITIMER_REAL, minutes * 60)
+    outer_delay, outer_interval = signal.setitimer(signal.ITIMER_REAL, minutes * 60)
+    started = time.monotonic()
     try:
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+        if outer_delay:
+            # Never 0, which would disarm it: an outer timer that is overdue fires at once.
+            left = max(outer_delay - (time.monotonic() - started), 0.001)
+            signal.setitimer(signal.ITIMER_REAL, left, outer_interval)

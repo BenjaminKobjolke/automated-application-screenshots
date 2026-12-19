@@ -217,7 +217,7 @@ class MediaDisplay:
 
 
 def _block_alarm() -> set[int | signal.Signals] | None:
-    """Block SIGALRM (main thread only); the mask before, to put back."""
+    """Block SIGALRM (main thread only, not on Windows); the mask before, to put back."""
     if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
         return None
     return signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})

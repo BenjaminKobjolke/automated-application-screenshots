@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_types import LiveError
@@ -87,7 +87,7 @@ def diagnostics_path(value: str | None) -> str | None:
     """Validate a profile's container-relative log path (no escaping the container)."""
     if value is None:
         return None
-    path = PureWindowsPath(value)
-    if path.anchor or ".." in path.parts or not value.strip():
+    paths = (Path(value), PureWindowsPath(value))
+    if not value.strip() or any(path.anchor or ".." in path.parts for path in paths):
         raise ValueError("app.diagnostics_log must be a relative path inside the data container")
     return value

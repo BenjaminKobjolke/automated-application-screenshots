@@ -147,7 +147,7 @@ def load_profile(
     locales = _locales(data)
     devices = _devices(data, simulators or {})
     bundle = Path(_text(app, "app_bundle", "app."))
-    if PureWindowsPath(bundle).anchor:
+    if bundle.anchor or PureWindowsPath(bundle).anchor:
         raise ProfileError("app.app_bundle must be relative to the profile (no machine paths)")
     return MediaProfile(
         source=path.resolve(),
