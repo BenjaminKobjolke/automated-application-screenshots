@@ -27,15 +27,14 @@ import io
 import sys
 from dataclasses import replace
 from pathlib import Path
-
 from types import ModuleType
 
 from . import config, live_main
 from .app_logger import AppLogger
 from .config_listing import list_config
 from .live_config import LiveSettings
-from .platform_support import is_windows, windows_only_error
 from .main_parser import build_parser
+from .platform_support import is_windows, windows_only_error
 from .web_config import WebDevice
 
 # The idle guard drives Win32 windows; other hosts have no desktop session to guard.

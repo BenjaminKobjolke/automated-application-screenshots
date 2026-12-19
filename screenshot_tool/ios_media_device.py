@@ -231,7 +231,7 @@ def _each_step(steps: list[tuple[str, Callable[[], None]]]) -> tuple[bool, BaseE
         except SimulatorError as error:
             failed = True
             AppLogger.warning(f"could not restore simulator {name}: {error}")
-        except BaseException as error:  # noqa: BLE001 - finish restoring, then re-raise
+        except BaseException as error:
             failed = True
             AppLogger.warning(f"simulator {name} not restored: interrupted")
             interrupted = interrupted or error

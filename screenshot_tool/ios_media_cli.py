@@ -15,8 +15,8 @@ from pathlib import Path
 from .app_logger import AppLogger
 from .ios_media_app_preview import check_app_preview
 from .ios_media_candidate import verify_export
-from .ios_media_deadline import DEFAULT_MINUTES, DeadlineExceeded, deadline
 from .ios_media_capture import CaptureResult, MediaBatch
+from .ios_media_deadline import DEFAULT_MINUTES, DeadlineExceeded, deadline
 from .ios_media_doctor import run_doctor
 from .ios_media_export import ExportError, export_run
 from .ios_media_preview_recorder import AppPreviewRecorder

@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from live_owned_fakes import claim_owned
 from owned_recovery_fakes import FakeDevice, FakeRestore, owned_request
 

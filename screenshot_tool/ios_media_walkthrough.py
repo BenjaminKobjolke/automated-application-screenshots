@@ -11,22 +11,25 @@ Nothing is uploaded; a video is a local candidate for review.
 from __future__ import annotations
 
 import json
-from datetime import date
 import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .app_logger import AppLogger
 from .demo_server import DemoServer
 from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_app_session import AppLaunch, IosAppSession, SceneRequest
+from .ios_media_capture import TOOL_DIRECTORY
+from .ios_media_device import display_facts
+from .ios_media_environment import run_environment
 from .ios_media_ownership import check_bundle_id
-from .ios_media_slot import media_simulator
 from .ios_media_profile import MediaLocale, MediaProfile
 from .ios_media_resume import profile_sha256
 from .ios_media_run import file_sha256, new_run_id, utc_now
+from .ios_media_slot import media_simulator
 from .ios_media_video import (
     SimulatorRecording,
     VideoError,
@@ -36,9 +39,6 @@ from .ios_media_video import (
 )
 from .ios_simulator import SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
-from .ios_media_capture import TOOL_DIRECTORY
-from .ios_media_device import display_facts
-from .ios_media_environment import run_environment
 from .live_types import LiveError
 
 VIDEO_SCHEMA = 1

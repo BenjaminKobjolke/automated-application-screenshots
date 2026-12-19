@@ -18,7 +18,7 @@ from types import FrameType
 DEFAULT_MINUTES = {"capture": 120.0, "run": 120.0, "record": 30.0}
 
 
-class DeadlineExceeded(BaseException):  # noqa: N818 - stops the run like Ctrl-C
+class DeadlineExceeded(BaseException):
     """The command ran longer than its overall deadline.
 
     Like ``KeyboardInterrupt`` it is not an ``Exception``: per-shot error handling must
