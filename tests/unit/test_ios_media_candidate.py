@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fake_simctl import PRO_UDID
-from ios_media_helpers import Harness
+from ios_media_helpers import Harness, needs_posix_signals
 from PIL import Image
 
 from screenshot_tool import ios_media_cli
@@ -189,6 +189,7 @@ def test_the_updaters_own_test_vector():
     )
 
 
+@needs_posix_signals
 def test_a_stuck_simulator_command_stops_at_its_deadline_and_cleans_up(tmp_path: Path, monkeypatch):
     import time
 
@@ -209,6 +210,27 @@ def test_a_stuck_simulator_command_stops_at_its_deadline_and_cleans_up(tmp_path:
 
     with SimulatorLock(PRO_UDID, "next"):
         pass  # the lock was released
+
+
+@needs_posix_signals
+def test_an_inner_deadline_gives_the_outer_one_back():
+    import signal
+    import time
+
+    from screenshot_tool.ios_media_deadline import DeadlineExceeded, deadline
+
+    with deadline(10, "outer"):
+        before, _ = signal.getitimer(signal.ITIMER_REAL)
+        with deadline(5, "inner"):
+            time.sleep(0.05)
+        left, _ = signal.getitimer(signal.ITIMER_REAL)
+        assert 300 < left < before - 0.04  # the outer timer, less the time spent inside
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+    with pytest.raises(DeadlineExceeded, match="outer exceeded"), deadline(0.001, "outer"):
+        with deadline(5, "inner"):
+            time.sleep(0.1)  # the outer deadline passes in here
+        time.sleep(5)
 
 
 def test_cli_offers_a_deadline_for_simulator_commands():

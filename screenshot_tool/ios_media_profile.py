@@ -147,7 +147,7 @@ def load_profile(
     locales = _locales(data)
     devices = _devices(data, simulators or {})
     bundle = Path(_text(app, "app_bundle", "app."))
-    if bundle.is_absolute():
+    if bundle.anchor:  # also "/Users/..." on Windows, where it has no drive
         raise ProfileError("app.app_bundle must be relative to the profile (no machine paths)")
     return MediaProfile(
         source=path.resolve(),

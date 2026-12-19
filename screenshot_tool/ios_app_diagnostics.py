@@ -88,6 +88,8 @@ def diagnostics_path(value: str | None) -> str | None:
     if value is None:
         return None
     path = Path(value)
-    if path.is_absolute() or ".." in path.parts or not value.strip():
+    if not value.strip():
+        raise ValueError("app.diagnostics_log must be a relative path inside the data container")
+    if path.anchor or ".." in path.parts:
         raise ValueError("app.diagnostics_log must be a relative path inside the data container")
     return value

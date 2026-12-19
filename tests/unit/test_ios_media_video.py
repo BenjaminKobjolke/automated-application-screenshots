@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from ios_media_helpers import Harness
+from ios_media_helpers import Harness, needs_posix_signals
 
 from screenshot_tool import ios_media_video
 from screenshot_tool.compose import ffmpeg
@@ -67,6 +67,7 @@ def _recorder(tmp_path: Path, script: str = FAKE_RECORDER, clip: Path | None = N
     return popen
 
 
+@needs_posix_signals
 def test_recording_starts_on_the_announcement_and_stops_with_sigint(tmp_path: Path):
     raw = tmp_path / "out" / "raw.mov"
     times = iter([10.0, 13.25])
@@ -79,6 +80,7 @@ def test_recording_starts_on_the_announcement_and_stops_with_sigint(tmp_path: Pa
     assert raw.read_bytes() == b"mov"
 
 
+@needs_posix_signals
 def test_start_line_after_another_line_in_the_same_write_is_seen(tmp_path: Path):
     chatty = FAKE_RECORDER.replace(
         'print("Recording started", file=sys.stderr, flush=True)',
@@ -89,6 +91,7 @@ def test_start_line_after_another_line_in_the_same_write_is_seen(tmp_path: Path)
     recording.stop()
 
 
+@needs_posix_signals
 def test_recording_that_never_starts_is_stopped_and_reported(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(ios_media_video, "_START_TIMEOUT_S", 0.5)
     silent = FAKE_RECORDER.replace('print("Recording started", file=sys.stderr, flush=True)', "")
@@ -100,6 +103,7 @@ def test_recording_that_never_starts_is_stopped_and_reported(tmp_path: Path, mon
         recording.stop()
 
 
+@needs_posix_signals
 def test_recording_without_a_file_is_an_error(tmp_path: Path):
     no_file = FAKE_RECORDER.replace('open(target, "wb").write', "len")
     recording = SimulatorRecording("UDID", tmp_path / "raw.mov", _recorder(tmp_path, no_file))
@@ -135,6 +139,7 @@ def test_web_variants_never_upscale(tmp_path: Path):
 
 
 @needs_ffprobe
+@needs_posix_signals
 def test_walkthrough_records_every_scene_and_writes_a_portable_receipt(tmp_path: Path):
     harness = Harness(tmp_path)
     clip = still_clip(tmp_path / "clip.mov")
