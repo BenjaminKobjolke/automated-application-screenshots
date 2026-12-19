@@ -43,7 +43,7 @@
       "code_quality": "green"
     },
     "tools\\run_tests.bat": {
-      "test": "green"
+      "test": "failed"
     },
     "tools\\run_integration_tests.bat": {
       "test": "green"
@@ -55,5 +55,21 @@
   "analysis_code_quality_answered": true,
   "analysis_format_command": "tools/fix_ruff_issues.bat",
   "project_id": 12315,
-  "analysis_test_timeout_seconds": 1020
+  "analysis_test_timeout_seconds": 1020,
+  "analysis_command_failing_tests": {
+    "tools\\run_tests.bat": [
+      "tests/unit/test_ios_media_app_preview.py",
+      "tests/unit/test_ios_media_batch_safety.py",
+      "tests/unit/test_ios_media_binding.py",
+      "tests/unit/test_ios_media_candidate.py",
+      "tests/unit/test_ios_media_capture.py",
+      "tests/unit/test_ios_media_diagnostics.py",
+      "tests/unit/test_ios_media_doctor_cli.py",
+      "tests/unit/test_ios_media_export.py",
+      "tests/unit/test_ios_media_ownership.py",
+      "tests/unit/test_ios_media_profile.py",
+      "tests/unit/test_ios_media_restore.py",
+      "tests/unit/test_ios_media_video.py"
+    ]
+  }
 }
