@@ -15,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from .ios_app_diagnostics import diagnostics_path
+from .ios_media_preview_script import PreviewScript, parse_preview
 from .ios_media_profile_fields import (
     ProfileError,
     _appearance,
@@ -27,7 +28,6 @@ from .ios_media_profile_fields import (
     _text,
     _version,
 )
-from .ios_media_preview_script import PreviewScript, parse_preview
 from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES, STORE_LOCALES
 
 __all__ = [

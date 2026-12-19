@@ -40,8 +40,8 @@ from .ios_media_resume import (
     shot_intact,
 )
 from .ios_media_run import RunRecord, ShotReceipt, capture_path, file_sha256, save_run, utc_now
-from .ios_media_slots import size_fits
 from .ios_media_slot import SlotSimulator, media_simulator
+from .ios_media_slots import size_fits
 from .ios_simulator import SimulatorError, SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_types import LiveError

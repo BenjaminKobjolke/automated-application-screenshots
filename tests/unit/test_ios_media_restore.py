@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 from fake_simctl import PRO_UDID, device
-from test_ios_media_ownership import _with_devices
 from ios_media_helpers import Harness
+from test_ios_media_ownership import _with_devices
 
 ORIGINAL = {"AppleLanguages": ["en-DE", "de-DE"], "AppleLocale": "en_DE"}
 

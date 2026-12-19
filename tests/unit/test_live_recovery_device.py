@@ -61,6 +61,7 @@ def test_cleanup_only_request_confirms_absence_without_cold_boot():
         runner=runner,
         adb="adb",
         emulator="emulator",
+        environment={"PATH": "clean-sdk", "OWNER_TOKEN": "kept"},
         avd="Pixel_9_Isolated",
         original_emulator=None,
         original_serial=None,
@@ -182,6 +183,7 @@ def test_recovery_launch_binds_expected_port_and_checks_its_avd(
         runner=runner,
         adb="adb",
         emulator="emulator",
+        environment={"PATH": "clean-sdk", "OWNER_TOKEN": "kept"},
         avd="Pixel_9_Isolated",
         original_emulator=None,
         original_serial=None,
@@ -196,6 +198,8 @@ def test_recovery_launch_binds_expected_port_and_checks_its_avd(
     assert "-wipe-data" not in command
     assert device.serial == "emulator-5554"
     assert runner.run.call_args.args[0][2] == "emulator-5554"
+    assert runner.Popen.call_args.kwargs["env"]["OWNER_TOKEN"] == "kept"
+    assert runner.Popen.call_args.kwargs["env"]["PATH"] == "clean-sdk"
     assert device.launched
     assert len(saved) == 2
     assert saved[0]["recovery_emulator"] == identity

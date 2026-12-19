@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -13,6 +13,7 @@ import psutil
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
 from screenshot_tool.android_emulator_host import emulator_command
+from screenshot_tool.emulator_process import launch_emulator
 from screenshot_tool.live_recovery_adb import read_avd_name, read_device_inventory
 from screenshot_tool.live_recovery_device_identity import (
     RecoveryLaunchHost,
@@ -22,6 +23,7 @@ from screenshot_tool.live_recovery_device_identity import (
     process_serial,
     refuse_same_avd_devices,
     refuse_same_avd_processes,
+    select_console_port,
     stop_spawned_child,
 )
 from screenshot_tool.live_recovery_prior import launched_survivors, resolve_prior_recovery
@@ -84,6 +86,7 @@ class RecoveryDevice:
         runner: RecoveryRunner,
         adb: str,
         emulator: str,
+        environment: Mapping[str, str] | None = None,
         avd: str,
         original_emulator: ProcessIdentity | None,
         original_serial: str | None,
@@ -100,6 +103,7 @@ class RecoveryDevice:
         self._runner = runner
         self._adb = adb
         self._emulator = emulator
+        self._environment = dict(environment) if environment is not None else None
         self._avd = avd
         self._original_emulator = original_emulator
         self._original_serial = original_serial
@@ -194,10 +198,14 @@ class RecoveryDevice:
             headless=True,
             gpu=None,
             no_snapshot_load=True,
+            port=port,
         )
-        command[3:3] = ["-port", str(port)]
-        self._launched_process = self._runner.Popen(
-            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        self._launched_process = launch_emulator(
+            self._runner,
+            command,
+            self._environment or {},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         identity: ProcessIdentity | None = None
         try:
@@ -233,15 +241,7 @@ class RecoveryDevice:
             raise
 
     def _select_port(self, inventory: dict[str, str]) -> int:
-        occupied = {
-            int(serial.removeprefix("emulator-"))
-            for serial in inventory
-            if is_emulator_serial(serial)
-        }
-        for port in range(5554, 5683, 2):
-            if port not in occupied and self._port_available(port):
-                return port
-        raise LiveError("no safe emulator console port is available")
+        return select_console_port(inventory, self._port_available)
 
     def _wait_for_bound_serial(self, serial: str) -> None:
         while self._remaining() > 0:

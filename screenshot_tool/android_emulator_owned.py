@@ -13,6 +13,8 @@ from screenshot_tool.android_emulator_host import (
 )
 from screenshot_tool.emulator_claim import OwnedClaim
 from screenshot_tool.emulator_health import SLOW_PACKAGE_MANAGER_SECONDS, package_manager_seconds
+from screenshot_tool.emulator_process import launch_emulator
+from screenshot_tool.live_recovery_device_identity import port_is_available, select_console_port
 from screenshot_tool.live_reservations import AvdReservation
 from screenshot_tool.live_types import LiveError
 from screenshot_tool.process_tree import ProcessIdentity
@@ -48,7 +50,8 @@ def ensure_owned_emulator(
             "owned Android emulator process is alive but its recorded serial is unavailable"
         )
     claim.current()
-    command = emulator_command(host, claim.avd, headless, gpu)
+    port = select_console_port(states, port_is_available)
+    command = emulator_command(host, claim.avd, headless, gpu, port=port)
     return _launch_owned(host, claim, command, timeout, set(states))
 
 
@@ -101,7 +104,9 @@ def _launch_owned(
 ) -> str:
     """Launch the claimed AVD and record its process and serial for this generation."""
     output = host._logs.open_emulator_output() if host._logs is not None else subprocess.DEVNULL
-    process = host._runner.Popen(command, stdout=output, stderr=output)
+    process = launch_emulator(
+        host._runner, command, host._launch_environment, stdout=output, stderr=output
+    )
     host._process = process
     host._owns_emulator = True
     _record_launched_emulator(host, claim, process.pid)

@@ -14,6 +14,7 @@ from screenshot_tool.android_emulator_lifecycle import ensure_emulator, stop_emu
 from screenshot_tool.android_sdk import find_sdk_program
 from screenshot_tool.device_screen import DeviceScreen
 from screenshot_tool.emulator_claim import EmulatorClaim, RegistryGuard
+from screenshot_tool.emulator_launch_environment import build_emulator_environment
 from screenshot_tool.emulator_logs import EmulatorLogs
 from screenshot_tool.emulator_rotation import EmulatorRotation
 from screenshot_tool.live_reservations import ReservationStore
@@ -33,7 +34,8 @@ class AndroidEmulator:
         claim: EmulatorClaim | None = None,
     ) -> None:
         self._runner = runner
-        self._environ = environ
+        self._environ = build_emulator_environment(environ)
+        self._launch_environment = self._environ
         self._adb: str | None = None
         self._emulator: str | None = None
         self._process: subprocess.Popen[str] | None = None

@@ -174,19 +174,44 @@ def test_offline_transition_after_emu_kill_is_waited_out(monkeypatch: pytest.Mon
     from screenshot_tool import live_owned_stop
 
     observations = iter(
-        [
-            DeviceObservation(DeviceObservationKind.MATCHING),
-            DeviceObservation(DeviceObservationKind.OFFLINE),
-            DeviceObservation(DeviceObservationKind.ABSENT),
-        ]
+        [DeviceObservationKind.MATCHING, DeviceObservationKind.OFFLINE, DeviceObservationKind.ABSENT]
     )
     monkeypatch.setattr(live_owned_stop, "find_sdk_program", lambda *_args: "adb")
-    monkeypatch.setattr(live_owned_stop, "_observe_device", lambda *_args: next(observations))
-    monkeypatch.setattr(live_owned_stop, "observe_device", lambda *_args: next(observations))
-    monkeypatch.setattr(live_owned_stop, "_run_adb", lambda args: subprocess.CompletedProcess(args, 0, "", ""))
+    last_state = DeviceObservationKind.MATCHING
+
+    def run_adb(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal last_state
+        if args[-1] == "devices":
+            last_state = next(observations)
+            output = "List of devices attached\n"
+            if last_state is not DeviceObservationKind.ABSENT:
+                output += f"emulator-5554 {last_state.value}\n"
+            return subprocess.CompletedProcess(args, 0, output, "")
+        return subprocess.CompletedProcess(args, 0, "Pixel_9_Demos\n", "")
+
+    monkeypatch.setattr(
+        live_owned_stop,
+        "_observe_device",
+        lambda *_args: DeviceObservation(DeviceObservationKind.MATCHING),
+    )
+    monkeypatch.setattr(live_owned_stop, "_run_adb", run_adb)
     monkeypatch.setattr(live_owned_stop.time, "sleep", lambda _seconds: None)
 
     assert live_owned_stop._kill_recorded_device("emulator-5554", "Pixel_9_Demos") is None
+
+
+def test_shutdown_wait_reports_inventory_unreadable_at_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from screenshot_tool import live_owned_stop
+
+    monkeypatch.setattr(
+        live_owned_stop,
+        "observe_device",
+        lambda *_args: DeviceObservation(DeviceObservationKind.UNREADABLE),
+    )
+
+    result = live_owned_stop.wait_until_serial_gone("adb", "emulator-5554", "Pixel_9_Demos", 0)
+
+    assert result is live_owned_stop.ShutdownFailure.DEVICE_INVENTORY_UNREADABLE
 
 
 def test_absent_launcher_with_listed_serial_keeps_error_state(
@@ -205,7 +230,11 @@ def test_absent_launcher_with_listed_serial_keeps_error_state(
         lambda _identity: ProcessObservation(ProcessObservationKind.ABSENT),
     )
     monkeypatch.setattr(live_owned_stop, "avd_processes", lambda avd: scanned.append(avd) or [])
-    monkeypatch.setattr(live_owned_stop, "confirm_serial_gone", lambda _serial, _avd: False)
+    monkeypatch.setattr(
+        live_owned_stop,
+        "wait_until_serial_gone",
+        lambda *_args: live_owned_stop.ShutdownFailure.DEVICE_INVENTORY_UNREADABLE,
+    )
 
     result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
 

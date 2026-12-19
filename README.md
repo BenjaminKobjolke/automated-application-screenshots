@@ -40,6 +40,8 @@ everything inside it** (steps, players, demo registry).
   GIF steps are pure Python; run `npm install` in `composer/` before your first
   tour.
 
+Android emulator starts remove verified FMAN bundle paths from the child process environment while preserving the Android SDK and unrelated caller settings. On Windows, emulator process creation also temporarily clears a confirmed FMAN DLL search directory and restores it immediately afterward. This protects new owned starts, ordinary starts and restarts, recovery cold boots, and the shared startup script; it does not unload DLLs already mapped by an existing emulator. The standalone `tools\\start_emulator.bat` requires `uv` and the repository `.venv` and fails clearly if either is missing. Owner-controlled restart steps for existing sessions are documented in [Live sessions](docs/LIVE.md#emulator-launch-environment-protection).
+
 ## Installation
 
 ```

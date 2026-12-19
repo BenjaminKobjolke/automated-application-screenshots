@@ -28,15 +28,45 @@ def test_batch_file_finishes_without_input_and_returns_status(batch_file: Path) 
 def test_start_emulator_never_blocks_the_calling_shell() -> None:
     content = (TOOLS_DIR / "start_emulator.bat").read_text(encoding="utf-8")
 
-    assert "Start-Process" in content
+    assert "emulator_start_cli" in content
+    assert "uv run --no-sync python -m" in content
     assert not re.search(r"^\s*start ", content, re.IGNORECASE | re.MULTILINE)
 
 
 def test_start_emulator_cold_boots_without_crash_dialog_on_an_optional_port() -> None:
     content = (TOOLS_DIR / "start_emulator.bat").read_text(encoding="utf-8")
 
-    assert "-no-snapshot-load -no-snapshot-save -crash-report-mode disabled" in content
-    assert "-port %~2" in content
+    assert "emulator_start_cli" in content
+    assert "%*" in content
+
+
+def test_standalone_adapter_validates_exact_avd_and_keeps_caller_arguments(monkeypatch) -> None:
+    from screenshot_tool import emulator_start_cli
+
+    launches = []
+
+    class Listed:
+        returncode = 0
+        stdout = "Known_Avd\nKnown_Avd_Second\n"
+
+    monkeypatch.setattr(emulator_start_cli.subprocess, "run", lambda *a, **k: Listed())
+    monkeypatch.setattr(emulator_start_cli, "find_sdk_program", lambda *args: "fake-sdk/emulator")
+    monkeypatch.setattr(
+        emulator_start_cli,
+        "launch_emulator",
+        lambda runner, command, environ, **kwargs: launches.append((list(command), kwargs)),
+    )
+    env = {"PATH": "fake-sdk", "EMULATOR_EXTRA_ARGS": "-wipe-data"}
+
+    assert emulator_start_cli.main(["Known_Avd", "5556"], env) == 0
+    command, kwargs = launches[0]
+    assert command[1:] == [
+        "-avd", "Known_Avd", "-no-snapshot-load", "-no-snapshot-save",
+        "-crash-report-mode", "disabled", "-port", "5556", "-wipe-data",
+    ]
+    assert kwargs["stdout"] == emulator_start_cli.subprocess.DEVNULL
+    assert kwargs["stderr"] == emulator_start_cli.subprocess.DEVNULL
+    assert emulator_start_cli.main(["Known"], env) == 1
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="runs a batch file")

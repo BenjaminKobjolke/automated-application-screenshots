@@ -10,6 +10,7 @@ import time
 from fake_android_sdk_runtime import (
     _active_avd,
     _active_state,
+    _avd_name_unreadable,
     _barrier,
     _begin_offline_shutdown,
     _device_state,
@@ -47,6 +48,9 @@ def adb(args: list[str]) -> int:
         return 1
     if command == ["emu", "avd", "name"]:
         path = _running() / serial
+        if path.exists() and _avd_name_unreadable(serial):
+            print("emulator console unavailable", file=sys.stderr)
+            return 1
         if path.exists():
             print(_active_avd(serial) or "")
             print("OK")
@@ -144,8 +148,11 @@ def adb(args: list[str]) -> int:
         )
     elif command == ["emu", "kill"]:
         _log("kill " + serial)
+        unreadable_seconds = os.environ.get("FAKE_ANDROID_KILL_UNREADABLE_SECONDS")
         offline_seconds = os.environ.get("FAKE_ANDROID_KILL_OFFLINE_SECONDS")
-        if offline_seconds is None:
+        if unreadable_seconds is not None:
+            _begin_offline_shutdown(serial, float(unreadable_seconds), state="device")
+        elif offline_seconds is None:
             (_running() / serial).unlink(missing_ok=True)
         else:
             _begin_offline_shutdown(serial, float(offline_seconds))

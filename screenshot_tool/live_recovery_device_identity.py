@@ -132,6 +132,15 @@ def port_is_available(port: int) -> bool:
     return True
 
 
+def select_console_port(inventory: dict[str, str], port_available: Callable[[int], bool]) -> int:
+    """Choose an unoccupied SDK console port that can bind with its ADB port."""
+    occupied = {int(serial.removeprefix("emulator-")) for serial in inventory if is_emulator_serial(serial)}
+    for port in range(5554, 5683, 2):
+        if port not in occupied and port_available(port):
+            return port
+    raise LiveError("no safe emulator console port is available")
+
+
 def is_emulator_serial(serial: str) -> bool:
     """Recognize an adb emulator serial with a numeric console port."""
     prefix, separator, suffix = serial.partition("-")

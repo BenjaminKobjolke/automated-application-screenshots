@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 
 from screenshot_tool.android_sdk import find_sdk_program
+from screenshot_tool.emulator_launch_environment import build_emulator_environment
 from screenshot_tool.live_owned_stop import _stop_recorded_process
 from screenshot_tool.live_recovery_device import RecoveredDevice, RecoveryDevice
 from screenshot_tool.live_recovery_outcome import (
@@ -52,6 +53,7 @@ class RecoveryAttempt:
     device_factory: DeviceFactory
     restore_factory: RestoreFactory
     stopper: Stopper
+    environment: Mapping[str, str] = field(default_factory=lambda: dict(os.environ))
 
 
 def _failed(
@@ -74,7 +76,8 @@ def run_attempt(attempt: RecoveryAttempt) -> RecoveryResult:
     progress = attempt.record.progress
     device: RecoveredDevice | None = None
     try:
-        adb = find_sdk_program("adb", "platform-tools", os.environ)
+        launch_environment = build_emulator_environment(attempt.environment)
+        adb = find_sdk_program("adb", "platform-tools", launch_environment)
         no_obligations = all(
             value is None
             for value in (
@@ -85,7 +88,9 @@ def run_attempt(attempt: RecoveryAttempt) -> RecoveryResult:
         )
         complete = is_complete(progress)
         may_skip_boot = no_obligations or (complete and attempt.record.restoration_flushed)
-        device_access = _device_access(attempt, adb, no_obligations or may_skip_boot)
+        device_access = _device_access(
+            attempt, adb, no_obligations or may_skip_boot, launch_environment
+        )
         attempt_started = time.monotonic()
         device = device_access.open(boot_if_missing=not may_skip_boot)
         # Restoration is idempotent: an opened device is rechecked and synced even when
@@ -100,10 +105,15 @@ def run_attempt(attempt: RecoveryAttempt) -> RecoveryResult:
     return _finish_attempt(attempt, device, progress)
 
 
-def _device_access(attempt: RecoveryAttempt, adb: str, no_obligations: bool) -> RecoveryDevice:
+def _device_access(
+    attempt: RecoveryAttempt,
+    adb: str,
+    no_obligations: bool,
+    launch_environment: Mapping[str, str],
+) -> RecoveryDevice:
     binding = attempt.binding
     current = attempt.current
-    emulator = "" if no_obligations else find_sdk_program("emulator", "emulator", os.environ)
+    emulator = "" if no_obligations else find_sdk_program("emulator", "emulator", launch_environment)
 
     def persist_resources(
         *, recovery_emulator: ProcessIdentity | None = None, recovery_serial: str | None = None
@@ -125,6 +135,7 @@ def _device_access(attempt: RecoveryAttempt, adb: str, no_obligations: bool) -> 
         runner=subprocess,
         adb=adb,
         emulator=emulator,
+        environment=launch_environment,
         avd=binding.request.avd,
         original_emulator=current.emulator,
         original_serial=current.serial,

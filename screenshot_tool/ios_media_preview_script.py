@@ -137,7 +137,7 @@ def _index(value: Any, where: str, locales: Sequence[str]) -> dict[str, int] | N
     """One match index for every locale, or one per locale (labels can repeat in one language)."""
     if value is None:
         return None
-    per_locale = value if isinstance(value, dict) else {locale: value for locale in locales}
+    per_locale = value if isinstance(value, dict) else dict.fromkeys(locales, value)
     if set(per_locale) != set(locales) or any(
         isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in per_locale.values()
     ):

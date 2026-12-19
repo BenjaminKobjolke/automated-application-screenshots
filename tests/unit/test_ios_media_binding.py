@@ -12,8 +12,8 @@ from ios_media_helpers import Harness
 
 from screenshot_tool.ios_media_capture import MediaBatch
 from screenshot_tool.ios_media_environment import check_same, source_revision
-from screenshot_tool.live_types import LiveError
 from screenshot_tool.ios_simulator import SimulatorInventory
+from screenshot_tool.live_types import LiveError
 
 
 def _git(directory: Path, *args: str) -> None:

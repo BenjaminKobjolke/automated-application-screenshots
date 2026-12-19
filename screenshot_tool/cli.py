@@ -8,8 +8,8 @@ import keyboard
 from . import config
 from .app_logger import AppLogger
 from .automation import DropdownAutomation
-from .config_listing import log_languages
 from .capture import WindowCapture
+from .config_listing import log_languages
 from .dropdown_reader import DropdownReader
 from .window_finder import WindowFinder
 

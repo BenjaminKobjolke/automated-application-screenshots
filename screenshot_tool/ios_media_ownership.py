@@ -9,29 +9,26 @@ before anything destructive the target must be exactly the expected simulator:
 * the app bundle carries the profile's bundle id (only that app is uninstalled);
 * this process holds the simulator's exclusive lock.
 
-The lock is a kernel lock on a file per UDID. The kernel releases it when the
+The lock is a ``file_lock`` on a file per UDID. The operating system releases it when the
 process ends, however it ends, so a leftover lock file never blocks a later run.
 """
 
 from __future__ import annotations
 
-import errno
 import os
-import sys
+from contextlib import ExitStack
 from pathlib import Path
 from types import TracebackType
 
+from .file_lock import file_lock
 from .ios_app_bundle import AppBundleError, read_app_bundle
 from .ios_media_profile import MediaDevice, MediaProfile
 from .ios_simulator import SimulatorDevice, SimulatorInventory
 from .live_types import LiveError
 
-if sys.platform == "win32":
-    import msvcrt
-else:
-    import fcntl
-
 LOCK_DIR_ENV = "SCREENSHOT_TOOL_SIMULATOR_LOCKS"
+# Windows makes the locked first byte unreadable to others, so the holder text follows it.
+HOLDER_OFFSET = 1
 
 
 def lock_directory() -> Path:
@@ -48,44 +45,22 @@ class SimulatorLock:
     def __init__(self, udid: str, purpose: str, directory: Path | None = None) -> None:
         self._path = (directory or lock_directory()) / f"{udid}.lock"
         self._purpose = purpose
-        self._handle: int | None = None
+        self._lock = ExitStack()
 
     def acquire(self) -> None:
         """Take the lock or raise ``LiveError`` naming the current holder."""
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        handle = os.open(self._path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            if sys.platform == "win32":
-                # Leave the holder description readable by competing processes.
-                os.lseek(handle, 4096, os.SEEK_SET)
-                msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
-                os.lseek(handle, 0, os.SEEK_SET)
-            else:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno not in (errno.EAGAIN, errno.EACCES):
-                os.close(handle)
-                raise
-            holder = _read_holder(handle)
-            os.close(handle)
+            self._lock.enter_context(file_lock(self._path, timeout=0))
+        except TimeoutError:
             raise LiveError(
-                f"simulator {self._path.stem} is in use by another media run ({holder}); "
-                "wait for it or stop it"
+                f"simulator {self._path.stem} is in use by another media run "
+                f"({_read_holder(self._path)}); wait for it or stop it"
             ) from None
-        try:
-            os.ftruncate(handle, 0)
-            os.write(handle, f"pid {os.getpid()}: {self._purpose}\n".encode())
-        except OSError:
-            os.close(handle)
-            raise
-        self._handle = handle
+        _write_holder(self._path, f"pid {os.getpid()}: {self._purpose}\n")
 
     def release(self) -> None:
         """Give the lock back (idempotent)."""
-        handle, self._handle = self._handle, None
-        if handle is not None:
-            # Closing the descriptor releases the kernel lock on both platforms.
-            os.close(handle)
+        self._lock.close()
 
     def __enter__(self) -> SimulatorLock:
         self.acquire()
@@ -145,9 +120,17 @@ def _same_type(actual: str, expected: str) -> bool:
     return actual == expected or actual.rsplit(".", 1)[-1] == expected
 
 
-def _read_holder(handle: int) -> str:
+def _write_holder(path: Path, holder: str) -> None:
+    with path.open("r+b", buffering=0) as handle:
+        handle.truncate(HOLDER_OFFSET)
+        handle.seek(HOLDER_OFFSET)
+        handle.write(holder.encode())
+
+
+def _read_holder(path: Path) -> str:
     try:
-        os.lseek(handle, 0, os.SEEK_SET)
-        return os.read(handle, 200).decode("utf-8", "replace").strip() or "unknown holder"
+        with path.open("rb", buffering=0) as handle:
+            handle.seek(HOLDER_OFFSET)
+            return handle.read(200).decode("utf-8", "replace").strip() or "unknown holder"
     except OSError:
         return "unknown holder"
