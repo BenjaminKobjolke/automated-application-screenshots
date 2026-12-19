@@ -52,10 +52,11 @@ def _active_state(serial: str, avd: str) -> Path:
 
 
 def _device_state(serial: str) -> str:
-    offline_until = _offline_until(serial)
-    if offline_until is not None:
-        if time.monotonic() < offline_until:
-            return "offline"
+    shutdown = _read_json(_state() / "offline" / f"{serial}.json", None)
+    shutdown_until = shutdown.get("deadline") if isinstance(shutdown, dict) else None
+    if isinstance(shutdown_until, (int, float)):
+        if time.monotonic() < shutdown_until:
+            return str(shutdown.get("state", "offline"))
         (_state() / "offline" / f"{serial}.json").unlink(missing_ok=True)
         (_running() / serial).unlink(missing_ok=True)
         (_state() / "devices" / f"{serial}.state").unlink(missing_ok=True)
@@ -75,13 +76,23 @@ def _offline_until(serial: str) -> float | None:
     return None
 
 
-def _begin_offline_shutdown(serial: str, duration: float) -> None:
+def _avd_name_unreadable(serial: str) -> bool:
+    value = _read_json(_state() / "offline" / f"{serial}.json", None)
+    return (
+        isinstance(value, dict)
+        and value.get("state") == "device"
+        and isinstance(value.get("deadline"), (int, float))
+        and time.monotonic() < float(value["deadline"])
+    )
+
+
+def _begin_offline_shutdown(serial: str, duration: float, state: str = "offline") -> None:
     marker = _state() / "offline" / f"{serial}.json"
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"deadline": time.monotonic() + duration}), encoding="utf-8")
+    marker.write_text(json.dumps({"deadline": time.monotonic() + duration, "state": state}), encoding="utf-8")
     device_marker = _state() / "devices" / f"{serial}.state"
     device_marker.parent.mkdir(parents=True, exist_ok=True)
-    device_marker.write_text("offline", encoding="utf-8")
+    device_marker.write_text(state, encoding="utf-8")
 
 
 def _should_fail(command: str) -> bool:

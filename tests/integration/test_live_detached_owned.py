@@ -73,12 +73,15 @@ def test_owned_start_send_status_and_stop_owned_are_scoped(tmp_path, monkeypatch
         )
         assert ordinary.returncode == 4
 
+        unreadable = environment | {"FAKE_ANDROID_KILL_UNREADABLE_SECONDS": "2"}
         stopped = subprocess.run(
             [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder)],
-            cwd=ROOT, env=environment, capture_output=True, text=True, timeout=30,
+            cwd=ROOT, env=unreadable, capture_output=True, text=True, timeout=30,
         )
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert json.loads(stopped.stdout)["action"] == "stopped"
+        assert json.loads(stopped.stdout)["reason"] == "owned_resources_cleaned"
+        assert not list((tmp_path / "reservations").glob("avd-*.json"))
         repeated = subprocess.run(
             [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder)],
             cwd=ROOT, env=environment, capture_output=True, text=True, timeout=20,

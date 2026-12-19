@@ -57,12 +57,18 @@ def test_stop_owned_restores_error_reservation_and_repeated_call_returns_noop(
     assert json.loads(repeated.stdout)["reason"] == "already_recovered"
 
 
-def test_stop_owned_waits_through_fake_offline_shutdown(tmp_path, monkeypatch, request_fixture):
+@pytest.mark.parametrize(
+    ("variable", "duration"),
+    [("FAKE_ANDROID_KILL_OFFLINE_SECONDS", "1"), ("FAKE_ANDROID_KILL_UNREADABLE_SECONDS", "2")],
+)
+def test_stop_owned_waits_through_fake_shutdown_transition(
+    tmp_path, monkeypatch, request_fixture, variable, duration
+):
     state = install_fake_android(tmp_path, monkeypatch, request_fixture)
     folder, reservations = owned_error_session(tmp_path, monkeypatch)
     seed_avd_state(state, AVD, packages=["com.example.validation"])
     request = request_file(tmp_path, package="com.example.validation")
-    monkeypatch.setenv("FAKE_ANDROID_KILL_OFFLINE_SECONDS", "1")
+    monkeypatch.setenv(variable, duration)
 
     stopped = stop_owned(folder, request=request)
 

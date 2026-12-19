@@ -101,6 +101,7 @@ def test_owned_ensure_does_not_use_package_manager_on_another_avd(
     monkeypatch.setattr(emulator, "_wait_for_serial", lambda *_args, **_kwargs: "emulator-5556")
     monkeypatch.setattr(emulator, "_wait_for_boot", lambda *_args: None)
     monkeypatch.setattr(emulator, "_keep_awake", lambda _serial: None)
+    monkeypatch.setattr(android_emulator_owned, "port_is_available", lambda _port: True)
     runner.run.side_effect = [
         completed("List of devices attached\nemulator-5554\tdevice\n"),
         completed("List of devices attached\nemulator-5554\tdevice\nemulator-5556\tdevice\n"),
@@ -114,6 +115,7 @@ def test_owned_ensure_does_not_use_package_manager_on_another_avd(
     assert emulator.ensure("Pixel_9_Isolated", headless=True, timeout=1) == "emulator-5556"
 
     assert runner.Popen.call_count == 1
+    assert runner.Popen.call_args.args[0][1:5] == ["-avd", "Pixel_9_Isolated", "-port", "5556"]
     assert store.held_avd("Pixel_9_Isolated").serial == "emulator-5556"
 
 
