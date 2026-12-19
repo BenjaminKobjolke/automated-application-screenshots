@@ -63,9 +63,12 @@ def emulator_command(
     gpu: str | None,
     *,
     no_snapshot_load: bool = False,
+    port: int | None = None,
 ) -> list[str]:
     """Build the emulator launch command shared by owned and unowned starts."""
     command = [host._emulator_path(), "-avd", avd]
+    if port is not None:
+        command.extend(["-port", str(port)])
     command.extend(["-gpu", gpu] if gpu is not None else [])
     if headless:
         command.append("-no-window")

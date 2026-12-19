@@ -22,6 +22,7 @@ from screenshot_tool.live_recovery_device_identity import (
     process_serial,
     refuse_same_avd_devices,
     refuse_same_avd_processes,
+    select_console_port,
     stop_spawned_child,
 )
 from screenshot_tool.live_recovery_prior import launched_survivors, resolve_prior_recovery
@@ -194,8 +195,8 @@ class RecoveryDevice:
             headless=True,
             gpu=None,
             no_snapshot_load=True,
+            port=port,
         )
-        command[3:3] = ["-port", str(port)]
         self._launched_process = self._runner.Popen(
             command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
@@ -233,15 +234,7 @@ class RecoveryDevice:
             raise
 
     def _select_port(self, inventory: dict[str, str]) -> int:
-        occupied = {
-            int(serial.removeprefix("emulator-"))
-            for serial in inventory
-            if is_emulator_serial(serial)
-        }
-        for port in range(5554, 5683, 2):
-            if port not in occupied and self._port_available(port):
-                return port
-        raise LiveError("no safe emulator console port is available")
+        return select_console_port(inventory, self._port_available)
 
     def _wait_for_bound_serial(self, serial: str) -> None:
         while self._remaining() > 0:
