@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import time
@@ -33,6 +34,7 @@ SHUTDOWN_TIMEOUT_SECONDS = 15.0
 _ADB_TIMEOUT_SECONDS = 10.0
 _POLL_SECONDS = 0.25
 _GONE_CONFIRM_SECONDS = 10.0
+_PROBE_TIMEOUT_SECONDS = 5.0
 
 
 def stop_reservation_processes(reservation: AvdReservation) -> ShutdownFailure | None:
@@ -63,8 +65,11 @@ def _stop_survivors_and_confirm(
             kill_process_tree(process)
             if observe_process(identity).kind is ProcessObservationKind.MATCHING:
                 return ShutdownFailure.EMULATOR_KILL_UNCONFIRMED
-        if not confirm_serial_gone(serial, avd):
-            return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+        failure = wait_until_serial_gone(
+            find_sdk_program("adb", "platform-tools", os.environ), serial, avd, _GONE_CONFIRM_SECONDS
+        )
+        if failure is not None:
+            return failure
     except LiveError:
         return ShutdownFailure.PROCESS_IDENTITY_UNREADABLE
     except (OSError, PermissionError, subprocess.SubprocessError):
@@ -126,30 +131,8 @@ def _kill_recorded_device(serial: str, avd: str) -> ShutdownFailure | None:
     if device.kind is not DeviceObservationKind.MATCHING:
         return ShutdownFailure.AVD_IDENTITY_UNCONFIRMED
     _run_adb([adb, "-s", serial, "emu", "kill"])
-    deadline = time.monotonic() + SHUTDOWN_TIMEOUT_SECONDS
-    def run_until_deadline(args: list[str]) -> subprocess.CompletedProcess[str]:
-        remaining = max(0.0, deadline - time.monotonic())
-        return subprocess.run(
-            args,
-            capture_output=True,
-            check=False,
-            text=True,
-            timeout=max(0.01, min(_ADB_TIMEOUT_SECONDS, remaining)),
-        )
-
-    while time.monotonic() < deadline:
-        current = observe_device(
-            adb,
-            serial,
-            avd,
-            run_until_deadline,
-        )
-        if current.kind in (DeviceObservationKind.ABSENT, DeviceObservationKind.FOREIGN):
-            return None
-        if current.kind is DeviceObservationKind.UNREADABLE:
-            return ShutdownFailure.DEVICE_INVENTORY_UNREADABLE
-        time.sleep(min(_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
-    return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+    failure = wait_until_serial_gone(adb, serial, avd, SHUTDOWN_TIMEOUT_SECONDS)
+    return None if failure is None else ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
 
 
 def confirm_serial_gone(serial: str, avd: str) -> bool:
@@ -182,14 +165,37 @@ def confirm_serial_gone(serial: str, avd: str) -> bool:
         time.sleep(min(_POLL_SECONDS, remaining))
 
 
-def _run_adb(args: list[str]) -> subprocess.CompletedProcess[str]:
+def wait_until_serial_gone(adb: str, serial: str, avd: str, budget: float) -> ShutdownFailure | None:
+    """Poll until readable ADB evidence shows the serial absent or foreign."""
+    deadline = time.monotonic() + budget
+
+    def probe(args: list[str]) -> subprocess.CompletedProcess[str]:
+        remaining = deadline - time.monotonic()
+        return _run_adb(args, timeout=max(0.01, min(_PROBE_TIMEOUT_SECONDS, remaining)))
+
+    last = DeviceObservationKind.UNREADABLE
+    while True:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            last = observe_device(adb, serial, avd, probe).kind
+        if last in (DeviceObservationKind.ABSENT, DeviceObservationKind.FOREIGN):
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(_POLL_SECONDS, remaining))
+    if last is DeviceObservationKind.UNREADABLE:
+        return ShutdownFailure.DEVICE_INVENTORY_UNREADABLE
+    return ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED
+
+
+def _run_adb(args: list[str], *, timeout: float = _ADB_TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
     """Run one bounded ADB command without exposing command output to the user."""
     return subprocess.run(
         args,
         capture_output=True,
         check=False,
         text=True,
-        timeout=_ADB_TIMEOUT_SECONDS,
+        timeout=timeout,
     )
 
 
