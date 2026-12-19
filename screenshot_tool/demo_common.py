@@ -26,8 +26,8 @@ def _run_label(demo: DemoSpec, language: str | None) -> str:
 
 
 def output_dir_for(demo: DemoSpec, language: str | None) -> Path:
-    """``<output_dir>/demos/<name>[/<lang>]`` - what ``compose`` reads later."""
-    out_dir = Path(config.settings.output_dir) / "demos" / demo.name
+    """``<output_dir>/<demo_subdir>/<name>[/<lang>]`` - what ``compose`` reads later."""
+    out_dir = Path(config.settings.output_dir) / config.settings.demo_subdir / demo.name
     return out_dir / language if language else out_dir
 
 

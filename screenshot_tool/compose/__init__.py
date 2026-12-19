@@ -12,6 +12,7 @@ from pathlib import Path
 from .. import config
 from ..app_logger import AppLogger
 from ..config import ComposeStep, DemoSpec
+from ..demo_common import output_dir_for
 from . import gif
 from .fit import encode_to_budget, format_size
 
@@ -19,11 +20,6 @@ from .fit import encode_to_budget, format_size
 def _runs(demo: DemoSpec) -> list[str | None]:
     """The languages this demo was recorded in; ``[None]`` when it has none."""
     return list(demo.languages) if demo.languages else [None]
-
-
-def _demo_dir(demo: DemoSpec, language: str | None) -> Path:
-    out = Path(config.settings.output_dir) / "demos" / demo.name
-    return out / language if language else out
 
 
 def _output_path(step: ComposeStep, demo: DemoSpec, language: str | None) -> Path:
@@ -68,10 +64,10 @@ def _encode_to_budget(step: ComposeStep, encode, settings: dict, output: Path) -
 def _run_stills_gif(step: ComposeStep) -> None:
     for demo in _step_demos(step):
         for language in _runs(demo):
-            stills = sorted(_demo_dir(demo, language).glob("*.png"))
+            stills = sorted(output_dir_for(demo, language).glob("*.png"))
             if not stills:
                 raise RuntimeError(
-                    f"No stills in {_demo_dir(demo, language)} - record them first "
+                    f"No stills in {output_dir_for(demo, language)} - record them first "
                     f"with: --demo {demo.id}"
                 )
             output = _output_path(step, demo, language)
@@ -89,7 +85,7 @@ def _run_stills_gif(step: ComposeStep) -> None:
 def _run_clip_gif(step: ComposeStep) -> None:
     for demo in _step_demos(step):
         for language in _runs(demo):
-            source = _require(_demo_dir(demo, language) / "demo.mp4", demo, "needs an mp4 format")
+            source = _require(output_dir_for(demo, language) / "demo.mp4", demo, "needs an mp4 format")
             output = _output_path(step, demo, language)
             _encode_to_budget(
                 step,

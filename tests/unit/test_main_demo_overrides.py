@@ -129,3 +129,29 @@ def test_stills_only_rejects_invalid_combinations(tmp_path, monkeypatch, argumen
         _run_main(monkeypatch, "--config", str(config_path), *arguments)
 
     assert error.value.code == 2
+
+
+def test_android_output_is_shared_by_recording_and_tour(tmp_path, monkeypatch):
+    from screenshot_tool.compose.tour import _chapter_clip
+
+    path = _write_config(tmp_path)
+    data = json.loads(path.read_text())
+    data.update(output_dir="output", demo_subdir="android")
+    path.write_text(json.dumps(data))
+    settings = config.load_config(path)
+    monkeypatch.setattr(config, "settings", settings)
+    demo = settings.demos[0]
+    folder = output_dir_for(demo, "de")
+    assert folder == tmp_path / "output" / "android" / "overview" / "de"
+    folder.mkdir(parents=True)
+    clip = folder / "demo.mp4"
+    clip.touch()
+    assert _chapter_clip(demo, "de") == clip
+
+
+@pytest.mark.parametrize("name", ["", "../other", "C:\\other", "/tmp", None])
+def test_demo_subdir_must_be_a_folder_name(tmp_path, name):
+    path = _write_config(tmp_path)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "demo_subdir": name}))
+    with pytest.raises(SystemExit, match="demo_subdir"):
+        config.load_config(path)

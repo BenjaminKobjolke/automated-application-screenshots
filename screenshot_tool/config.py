@@ -104,6 +104,9 @@ def load_config(path: str | Path | None = None) -> Settings:
 
     # A relative output_dir is relative to the config file, not to wherever the
     # tool happens to be run from - configs live next to the app they record.
+    demo_subdir = data.get("demo_subdir", "demos")
+    if not isinstance(demo_subdir, str) or not demo_subdir.replace("-", "_").isidentifier():
+        raise SystemExit(f"ERROR: Config {config_path}: demo_subdir must be a single folder name")
     output_dir = Path(data["output_dir"])
     if not output_dir.is_absolute():
         output_dir = (config_path.parent / output_dir).resolve()
@@ -121,6 +124,7 @@ def load_config(path: str | Path | None = None) -> Settings:
         process_name=data.get("process_name", ""),
         title_substring=data.get("title_substring", ""),
         output_dir=str(output_dir),
+        demo_subdir=demo_subdir,
         dropdown_relative_pos=(int(pos[0]), int(pos[1])) if has_languages else None,
         screenshot_filename=data.get("screenshot_filename"),
         delay_after_change=float(data["delay_after_change"]) if has_languages else None,

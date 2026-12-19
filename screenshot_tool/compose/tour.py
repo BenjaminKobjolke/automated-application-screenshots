@@ -20,6 +20,7 @@ from typing import Any
 from .. import config
 from ..app_logger import AppLogger
 from ..config import ComposeStep, DemoSpec
+from ..demo_common import output_dir_for
 from . import remotion, video
 from .fit import encode_to_budget, format_size
 
@@ -37,10 +38,7 @@ def _clip_seconds(path: Path) -> float:
 
 
 def _chapter_clip(demo: DemoSpec, language: str | None) -> Path:
-    out = Path(config.settings.output_dir) / "demos" / demo.name
-    if language:
-        out = out / language
-    path = out / "demo.mp4"
+    path = output_dir_for(demo, language) / "demo.mp4"
     if not path.is_file():
         raise RuntimeError(
             f"Missing {path} - record it first with: --demo {demo.id} "
@@ -104,8 +102,7 @@ def _props(step: ComposeStep, chapters: tuple[DemoSpec, ...], language: str | No
                 "subtitles": _subtitles(demo, clip_frames, caption_seconds, fps),
             }
         )
-        has_recorded_dimensions = bool(demo.width and demo.height)
-        if height is None and has_recorded_dimensions:
+        if height is None and demo.width and demo.height:
             # Keep the recorded aspect ratio at the composition's width.
             height = round(width * demo.height / demo.width)
 

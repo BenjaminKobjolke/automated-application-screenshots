@@ -125,8 +125,7 @@ class DemoSpec:
     @property
     def max_output_size(self) -> tuple[int, int] | None:
         """The still and frame size limit when scaling is enabled."""
-        has_window_size = self.width is not None and self.height is not None
-        if self.scale_to_window_size and has_window_size:
+        if self.scale_to_window_size and self.width is not None and self.height is not None:
             return self.width, self.height
         return None
 
@@ -172,6 +171,7 @@ class Settings:
     # Folder with per-language demo text files (<texts_dir>/<lang>.json)
     texts_dir: str | None = None
     pause_fancyzones: bool = True
+    demo_subdir: str = "demos"
     language_codes: list[str] = field(init=False)
     name_to_code: dict[str, str] = field(init=False)
 

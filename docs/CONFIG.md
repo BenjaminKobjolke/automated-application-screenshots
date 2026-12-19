@@ -10,6 +10,10 @@ A config can define either or both modes:
 
 Web targets use a `web` section instead of desktop window settings. A plain run captures its configured pages; web demos use the browser and WebSocket contract in [WEB.md](WEB.md). The `demos` array requires exactly one of `launch`, `network`, or `web`. A web-only config may omit `demos` when it only captures pages. `process_name` and `title_substring` are not required for web targets.
 
+Optional `demo_subdir` selects the folder inside `output_dir` for recording and composing demos.
+It defaults to `demos`. GoRabbits uses `android`, producing `output/android/<demo-name>/`.
+Explicit output overrides change the root and retain the configured subfolder.
+
 Always required: `output_dir`. `process_name` and `title_substring` are required in language mode and launch (demo) mode; network mode has no window to find. A missing file, invalid JSON, or missing required key aborts with a clear error message.
 
 ## Example: language screenshots
