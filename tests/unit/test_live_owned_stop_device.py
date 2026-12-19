@@ -20,9 +20,17 @@ def test_serial_reused_for_another_avd_is_never_killed(tmp_path: Path, monkeypat
     calls: list[list[str]] = []
     monkeypatch.setattr(live_owned_stop, "find_sdk_program", lambda *_args: "adb")
 
-    def run_adb(args: list[str]) -> subprocess.CompletedProcess[str]:
+    def run_adb(
+        args: list[str], *, timeout: float = live_owned_stop._ADB_TIMEOUT_SECONDS
+    ) -> subprocess.CompletedProcess[str]:
+        del timeout
         calls.append(args)
-        return subprocess.CompletedProcess(args, 0, "Pixel_9_Isolated\n", "")
+        output = (
+            "List of devices attached\nemulator-5554 device\n"
+            if args[-1] == "devices"
+            else "Pixel_9_Isolated\r\r\nOK\r\r\n"
+        )
+        return subprocess.CompletedProcess(args, 0, output, "")
 
     monkeypatch.setattr(live_owned_stop, "_run_adb", run_adb)
     monkeypatch.setattr(live_owned_stop, "confirm_serial_gone", lambda _serial, _avd: True)
@@ -30,7 +38,7 @@ def test_serial_reused_for_another_avd_is_never_killed(tmp_path: Path, monkeypat
     result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
 
     assert result.action == "stopped"
-    assert calls == []
+    assert not any(args[-2:] == ["emu", "kill"] for args in calls)
     assert store.held_avd("Pixel_9_Demos") is None
 
 
