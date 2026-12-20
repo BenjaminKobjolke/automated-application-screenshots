@@ -180,18 +180,26 @@ def refresh_emulator_after_flutter(
         emulator.wake_and_dismiss()
 
 
-def capture_shot(app_link: LiveAppLink, request: ShotRequest, command_timeout: float) -> Path:
+def capture_shot(
+    app_link: LiveAppLink,
+    request: ShotRequest,
+    command_timeout: float,
+    completed: set[str] | None = None,
+) -> Path:
     """Ask the connected app to navigate and save the requested screenshot."""
-    if request.theme is not None:
+    completed = completed if completed is not None else set()
+    if request.theme is not None and "theme" not in completed:
         app_link.request(
             {"command": "set_theme", "theme": request.theme.value},
             "theme_set",
             command_timeout,
         )
-    if request.screen is not None:
+        completed.add("theme")
+    if request.screen is not None and "navigation" not in completed:
         app_link.request(
             build_navigation_payload(request), expected="navigated", timeout=command_timeout
         )
+        completed.add("navigation")
     event = app_link.request(
         build_screenshot_payload(request), expected="screenshot", timeout=command_timeout
     )

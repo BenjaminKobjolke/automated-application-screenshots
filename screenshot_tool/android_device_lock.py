@@ -20,6 +20,7 @@ _LOCK_OBSERVATIONS = (
 )
 _WAKEFULNESS = re.compile(r"\bmWakefulness\s*=\s*(Awake|Asleep|Dozing|Dreaming)\b", re.I)
 _KEYGUARD = re.compile(r"\bm(?:ShowingLockscreen|KeyguardShowing)\s*=\s*(true|false)\b", re.I)
+_KEYGUARD_CONTEXT = re.compile(r".{0,48}(?:keyguard|lockscreen|mShowingLockscreen|mKeyguardShowing).{0,80}", re.I)
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,8 @@ def parse_device_lock_state(power_output: str, window_policy_output: str) -> Dev
         detail = power_output.strip().replace("\n", " ")[:160]
         errors.append(f"power state was not readable{': ' + detail if detail else ''}")
     if keyguard is None:
-        detail = window_policy_output.strip().replace("\n", " ")[:160]
+        excerpts = [match.group(0).strip() for match in _KEYGUARD_CONTEXT.finditer(window_policy_output)]
+        detail = " | ".join(excerpts)[:240] or window_policy_output.strip().replace("\n", " ")[:160]
         errors.append(f"keyguard state was not readable{': ' + detail if detail else ''}")
     return DeviceLockState(awake, keyguard, "; ".join(errors) or None)
 

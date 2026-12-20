@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -15,6 +16,26 @@ from .live_system_window import SystemWindow
 from .live_types import LiveError, ShotRequest
 
 _RESTORE_POLL_SECONDS = 0.25
+_OBSERVATION_ERROR_LIMIT = 240
+
+
+@dataclass(frozen=True)
+class RecoveryObservations:
+    """Device facts collected during the bounded restore attempt."""
+
+    package: str | None = None
+    foreground: str | None = None
+    lock_state: DeviceLockState | None = None
+    device_identity: str | None = None
+    errors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Keep every retained observation error bounded at its source."""
+        object.__setattr__(
+            self,
+            "errors",
+            tuple(error[:_OBSERVATION_ERROR_LIMIT] for error in self.errors),
+        )
 
 
 class AndroidShotRecoveryHost(Protocol):
@@ -29,34 +50,47 @@ def capture_named_android_shot(
     session: AndroidShotRecoveryHost,
     request: ShotRequest,
     command_timeout: float,
-    capture: Callable[[LiveAppLink, ShotRequest, float], Path],
+    capture: Callable[[LiveAppLink, ShotRequest, float, set[str]], Path],
 ) -> Path:
     """Restore a locked or unfocused device once, then capture through the app connector."""
-    recovered = _restore_tracked_app(session, timeout=command_timeout)
+    deadline = time.monotonic() + min(command_timeout, 30.0)
+    recovery_observations = _restore_tracked_app(session, timeout=max(0.0, deadline - time.monotonic()))
+    completed: set[str] = set()
     try:
-        return capture(session.app_link, request, command_timeout)
+        return capture(session.app_link, request, max(0.0, deadline - time.monotonic()), completed)
     except LiveError as error:
         if not _is_inactive_lifecycle_error(error.message):
             raise
-        if not recovered:
-            _restore_tracked_app(session, error.message, command_timeout)
-        try:
-            return capture(session.app_link, request, command_timeout)
-        except LiveError as retry_error:
-            if not _is_inactive_lifecycle_error(retry_error.message):
-                raise
-            raise _recovery_error(
-                session,
-                retry_error.message,
-                "the app remained inactive after its foreground restore",
-            ) from retry_error
+        if recovery_observations is None:
+            recovery_observations = _restore_tracked_app(
+                session, error.message, max(0.0, deadline - time.monotonic())
+            )
+        lifecycle_message = error.message
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _recovery_error(
+                    session, lifecycle_message,
+                    "the app remained inactive until the recovery deadline",
+                    recovery_observations or RecoveryObservations(),
+                ) from error
+            time.sleep(min(_RESTORE_POLL_SECONDS, remaining))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                continue
+            try:
+                return capture(session.app_link, request, remaining, completed)
+            except LiveError as retry_error:
+                if not _is_inactive_lifecycle_error(retry_error.message):
+                    raise
+                lifecycle_message = retry_error.message
 
 
 def _restore_tracked_app(
     session: AndroidShotRecoveryHost,
     lifecycle_message: str | None = None,
     timeout: float = 30.0,
-) -> bool:
+) -> RecoveryObservations | None:
     """Restore the selected device once when it is locked, unfocused, or app-inactive."""
     deadline = time.monotonic() + min(timeout, 30.0)
     window = session._system_window
@@ -64,44 +98,34 @@ def _restore_tracked_app(
     screen = _device_screen(session)
     if screen is None:
         if lifecycle_message is not None:
-            raise _recovery_error(session, lifecycle_message, "Android device controls are unavailable")
-        return False
+            raise _recovery_error(session, lifecycle_message, "Android device controls are unavailable", RecoveryObservations(package))
+        return None
 
     foreground: str | None = None
     lock_state: DeviceLockState | None = None
+    observation_errors: list[str] = []
     try:
         lock_state = screen.device_lock_state(
             timeout=min(_remaining_restore_time(deadline), 5.0)
         )
     except Exception as error:
         if lifecycle_message is None:
-            return False
-        raise _recovery_error(
-            session,
-            lifecycle_message,
-            f"could not observe Android recovery state: {error}",
-            package,
-        ) from error
+            return None
+        observation_errors.append(f"lock state: {error}")
     try:
         foreground = screen.foreground_package(timeout=_remaining_restore_time(deadline))
     except Exception as error:
-        if lifecycle_message is None and lock_state.locked is not True:
-            return False
-        raise _recovery_error(
-            session,
-            lifecycle_message,
-            f"could not read Android foreground package: {error}",
-            package,
-            lock_state=lock_state,
-        ) from error
+        if lifecycle_message is None and lock_state is not None and lock_state.locked is not True:
+            return None
+        observation_errors.append(f"foreground package: {error}")
 
     needs_restore = (
         lifecycle_message is not None
-        or lock_state.locked is True
+        or (lock_state is not None and lock_state.locked is True)
         or (package is not None and foreground != package)
     )
     if not needs_restore:
-        return False
+        return None
 
     try:
         screen.wake_and_dismiss(timeout=_remaining_restore_time(deadline))
@@ -109,37 +133,38 @@ def _restore_tracked_app(
             screen.launch_app(package, timeout=_remaining_restore_time(deadline))
         last_lock_state = lock_state
         while (remaining := deadline - time.monotonic()) > 0:
-            last_lock_state = screen.device_lock_state(timeout=min(remaining, 5.0))
+            try:
+                last_lock_state = screen.device_lock_state(timeout=min(remaining, 5.0))
+            except Exception as error:
+                observation_errors.append(f"lock state: {error}")
             foreground = screen.foreground_package(timeout=_remaining_restore_time(deadline))
             if last_lock_state.locked is True:
                 raise _recovery_error(
                     session,
                     lifecycle_message,
                     "keyguard remains showing after wake and dismiss",
-                    package,
-                    foreground,
-                    last_lock_state,
+                    _observations(session, package, foreground, last_lock_state, observation_errors),
                 )
             if package is None or foreground == package:
-                return True
+                return _observations(session, package, foreground, last_lock_state, observation_errors)
             time.sleep(min(_RESTORE_POLL_SECONDS, max(0, deadline - time.monotonic())))
         reason = (
-            "lock state is unreadable after wake and dismiss"
+            "lock state is unreadable after wake and dismiss; inspect Android power and policy output"
             if last_lock_state.locked is None
             else "Android did not resume the connected app"
         )
         raise _recovery_error(
-            session, lifecycle_message, reason, package, foreground, last_lock_state
+            session, lifecycle_message, reason, _observations(session, package, foreground, last_lock_state, observation_errors)
         )
     except LiveError as error:
         if error.message.startswith("Android named shot recovery failed:"):
             raise
         raise _recovery_error(
-            session, lifecycle_message, str(error), package, foreground, lock_state
+            session, lifecycle_message, str(error), _observations(session, package, foreground, lock_state, [*observation_errors, str(error)])
         ) from error
     except Exception as error:
         raise _recovery_error(
-            session, lifecycle_message, str(error), package, foreground, lock_state
+            session, lifecycle_message, str(error), _observations(session, package, foreground, lock_state, [*observation_errors, str(error)])
         ) from error
 
 
@@ -175,40 +200,45 @@ def _recovery_error(
     session: AndroidShotRecoveryHost,
     lifecycle_message: str | None,
     reason: str,
-    package: str | None = None,
-    foreground: str | None = None,
-    lock_state: DeviceLockState | None = None,
+    observations: RecoveryObservations | None = None,
 ) -> LiveError:
-    """Include tracked identity, lock observation, foreground, lifecycle, and remedy."""
+    """Format only observations collected by the bounded recovery operation."""
     window = session._system_window
-    package = package or (window.app_package if window is not None else None)
-    observed = foreground
-    if observed is None:
-        try:
-            screen = _device_screen(session)
-            if screen is not None:
-                observed = screen.foreground_package()
-        except Exception as error:
-            observed = f"unavailable ({error})"
-    if lock_state is None:
-        try:
-            screen = _device_screen(session)
-            if screen is not None:
-                lock_state = screen.device_lock_state()
-        except Exception:
-            pass
+    observations = observations or RecoveryObservations()
+    package = observations.package if observations.package is not None else (window.app_package if window is not None else None)
+    observed = observations.foreground
+    lock_state = observations.lock_state
     if lock_state is None or lock_state.locked is None:
         lock_description = "lock state unreadable"
         if lock_state is not None and lock_state.error:
-            lock_description += f" ({lock_state.error})"
+            lock_description += f" ({lock_state.error[:_OBSERVATION_ERROR_LIMIT]})"
     elif lock_state.locked:
         lock_description = "keyguard showing or device asleep"
     else:
         lock_description = "device awake and keyguard clear"
-    remedy = "; unlock the emulator and retry" if lock_state is not None and lock_state.locked else ""
+    if lock_state is not None and lock_state.locked is True:
+        remedy = "; unlock the emulator and retry"
+    elif lock_state is None or lock_state.locked is None:
+        remedy = "; inspect Android power and window policy output, then retry"
+    else:
+        remedy = "; relaunch the app and retry the named capture"
+    identity = f"device={observations.device_identity or 'unknown'}; "
     return LiveError(
         "Android named shot recovery failed: "
-        f"{reason}; connected package={package or 'unknown'}; "
+        f"{reason[:_OBSERVATION_ERROR_LIMIT]}; {identity}connected package={package or 'unknown'}; "
         f"foreground package={observed or 'unknown'}; {lock_description}; "
-        f"lifecycle={lifecycle_message or 'not reported by the app'}{remedy}"
+        f"lifecycle={(lifecycle_message or 'not reported by the app')[:_OBSERVATION_ERROR_LIMIT]}"
+        f"{'; ' + '; '.join(observations.errors) if observations.errors else ''}{remedy}"
     )
+
+
+def _observations(
+    session: AndroidShotRecoveryHost,
+    package: str | None,
+    foreground: str | None,
+    lock_state: DeviceLockState | None,
+    errors: list[str],
+) -> RecoveryObservations:
+    """Build the typed recovery snapshot with the selected device identity."""
+    serial = session.emulator.serial if session.emulator is not None else None
+    return RecoveryObservations(package, foreground, lock_state, serial, tuple(errors))

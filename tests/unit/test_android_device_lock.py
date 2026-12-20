@@ -36,6 +36,22 @@ def test_lock_observation_does_not_call_missing_keyguard_fields_unlocked():
     assert state.locked is None
 
 
+def test_archived_policy_heading_retains_keyguard_context_without_guessing():
+    state = parse_device_lock_state(
+        "mWakefulness=Awake", "WINDOW MANAGER POLICY STATE\n  KeyguardServiceDelegate: showing state unavailable"
+    )
+
+    assert state.keyguard_showing is None
+    assert "KeyguardServiceDelegate" in (state.error or "")
+
+
+def test_unknown_policy_excerpt_is_capped():
+    state = parse_device_lock_state("mWakefulness=Awake", "Keyguard " + "x" * 1000)
+
+    assert state.keyguard_showing is None
+    assert len(state.error or "") < 400
+
+
 def test_lock_observation_detects_sleep_without_keyguard():
     state = parse_device_lock_state("mWakefulness=Asleep\n", "mShowingLockscreen=false\n")
 
