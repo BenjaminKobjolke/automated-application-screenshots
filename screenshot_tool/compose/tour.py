@@ -102,7 +102,9 @@ def _props(step: ComposeStep, chapters: tuple[DemoSpec, ...], language: str | No
                 "subtitles": _subtitles(demo, clip_frames, caption_seconds, fps),
             }
         )
-        if height is None and demo.width and demo.height:
+        if height is not None:
+            continue
+        if demo.width and demo.height:
             # Keep the recorded aspect ratio at the composition's width.
             height = round(width * demo.height / demo.width)
 

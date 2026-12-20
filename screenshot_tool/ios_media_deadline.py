@@ -28,6 +28,10 @@ class DeadlineExceeded(BaseException):
     """
 
 
+def _supports_alarm() -> bool:
+    return sys.platform != "win32" and threading.current_thread() is threading.main_thread()
+
+
 @contextmanager
 def deadline(minutes: float | None, what: str) -> Iterator[None]:
     """Raise ``DeadlineExceeded`` after ``minutes`` (no limit for ``None`` or off the main thread).
@@ -35,11 +39,7 @@ def deadline(minutes: float | None, what: str) -> Iterator[None]:
     There is also no limit on Windows, which has no ``SIGALRM`` and no simulator.
     A real-time timer that was already running continues afterwards.
     """
-    if (
-        not minutes
-        or sys.platform == "win32"
-        or threading.current_thread() is not threading.main_thread()
-    ):
+    if not minutes or not _supports_alarm():
         yield
         return
 

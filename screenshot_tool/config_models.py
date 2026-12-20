@@ -125,7 +125,9 @@ class DemoSpec:
     @property
     def max_output_size(self) -> tuple[int, int] | None:
         """The still and frame size limit when scaling is enabled."""
-        if self.scale_to_window_size and self.width is not None and self.height is not None:
+        if not self.scale_to_window_size:
+            return None
+        if self.width is not None and self.height is not None:
             return self.width, self.height
         return None
 

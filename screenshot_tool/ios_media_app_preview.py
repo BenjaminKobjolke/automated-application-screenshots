@@ -165,7 +165,8 @@ def check_app_preview(path: Path, slot: str) -> PreviewCheck:
         issues.append(f"video is {facts['codec']} {facts['profile']}, not H.264 High or lower")
     if int(video.get("level") or 99) > H264_MAX_LEVEL:
         issues.append(f"H.264 level {video.get('level')} is above 4.0")
-    if not rate or rate > MAX_FPS or abs(rate - average) > Fraction(1, 100):
+    invalid_frame_rate = not rate or rate > MAX_FPS or abs(rate - average) > Fraction(1, 100)
+    if invalid_frame_rate:
         issues.append(
             f"frame rate {facts['fps']} (average {facts['average_fps']}) is not constant <=30"
         )

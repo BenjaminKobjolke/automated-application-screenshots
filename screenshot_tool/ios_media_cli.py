@@ -246,7 +246,7 @@ def _overrides(values: Sequence[str]) -> dict[str, str]:
     overrides = {}
     for value in values:
         slot, separator, name = value.partition("=")
-        if not separator or not slot or not name:
+        if not all((separator, slot, name)):
             raise ProfileError(f"--simulator expects SLOT=NAME, got {value!r}")
         overrides[slot] = name
     return overrides
