@@ -141,10 +141,29 @@ def app_reader(connection: socket.socket) -> None:
                 event = {"event": "key_pressed", "key": key}
             elif name == "screenshot":
                 android_state = os.environ.get("FAKE_ANDROID_STATE")
-                if android_state and (Path(android_state) / "keyguard").exists():
+                screenshot_count_file = (
+                    Path(android_state) / "screenshot-count" if android_state else None
+                )
+                screenshot_count = 0
+                if screenshot_count_file:
+                    try:
+                        screenshot_count = int(screenshot_count_file.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        pass
+                    screenshot_count_file.write_text(str(screenshot_count + 1), encoding="utf-8")
+                inactive_count = int(os.environ.get("FAKE_ANDROID_INACTIVE_SCREENSHOTS", "0"))
+                persistent_inactive = os.environ.get("FAKE_ANDROID_PERSISTENT_INACTIVE") == "1"
+                if (
+                    android_state
+                    and (
+                        (Path(android_state) / "keyguard").exists()
+                        or persistent_inactive
+                        or screenshot_count < inactive_count
+                    )
+                ):
                     event = {
                         "event": "error",
-                        "message": "app is in the background (lifecycle: paused)",
+                        "message": "app is in the background (lifecycle: inactive)",
                     }
                     connection.sendall(json.dumps(event).encode() + b"\n")
                     continue

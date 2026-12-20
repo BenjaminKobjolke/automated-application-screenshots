@@ -64,9 +64,14 @@ def adb(args: list[str]) -> int:
         awake = not (state / "asleep").exists()
         print(f"mWakefulness={'Awake' if awake else 'Asleep'}")
     elif command == ["shell", "dumpsys", "window", "policy"]:
-        locked = (state / "keyguard").exists()
-        print(f"mShowingLockscreen={str(locked).lower()}")
-        print(f"mKeyguardShowing={str(locked).lower()}")
+        if os.environ.get("FAKE_ANDROID_UNKNOWN_POLICY") == "1":
+            print("WINDOW MANAGER POLICY STATE (dumpsys window policy)")
+            print("  mDisplayFrozen=false")
+            print("  keyguard policy fields unavailable")
+        else:
+            locked = (state / "keyguard").exists()
+            print(f"mShowingLockscreen={str(locked).lower()}")
+            print(f"mKeyguardShowing={str(locked).lower()}")
     elif command == ["shell", "input", "keyevent", "KEYCODE_SLEEP"]:
         (state / "asleep").touch()
     elif command == ["shell", "input", "keyevent", "KEYCODE_WAKEUP"]:

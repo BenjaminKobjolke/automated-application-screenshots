@@ -238,6 +238,81 @@ def test_android_named_shot_reports_persistent_keyguard_without_device_png(
         stop(folder)
 
 
+def test_android_named_shot_waits_for_delayed_connector_readiness_and_preserves_unrelated_device(
+    tmp_path, monkeypatch
+):
+    state = install_fake_android(tmp_path, monkeypatch)
+    (state / "running").mkdir()
+    (state / "running" / "emulator-5556").write_text("Other_AVD", encoding="utf-8")
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    monkeypatch.setenv("FAKE_ANDROID_INACTIVE_SCREENSHOTS", "3")
+    monkeypatch.setenv("FLUTTER_FAKE_COMMANDS", str(tmp_path / "flutter-commands.jsonl"))
+    config = write_config(tmp_path)
+    folder = tmp_path / "session"
+    shot = tmp_path / "ready.png"
+
+    start_result = start(config, folder)
+    try:
+        (state / "foreground").write_text("com.example.app", encoding="utf-8")
+        calls_before_shot = (state / "calls.log").read_text(encoding="utf-8")
+        result = send(folder, {"command": "shot", "screen": "home", "out": str(shot)})
+        assert result["ok"] is True, result
+        assert shot.read_bytes() == b"fake-png"
+        calls = (state / "calls.log").read_text(encoding="utf-8")
+        assert calls.count("shell input keyevent KEYCODE_WAKEUP") - calls_before_shot.count(
+            "shell input keyevent KEYCODE_WAKEUP"
+        ) <= 1
+        assert calls.count("shell wm dismiss-keyguard") - calls_before_shot.count(
+            "shell wm dismiss-keyguard"
+        ) <= 1
+        assert calls.count("shell monkey -p com.example.app 1") - calls_before_shot.count(
+            "shell monkey -p com.example.app 1"
+        ) <= 1
+        assert (state / "running" / "emulator-5556").read_text(encoding="utf-8") == "Other_AVD"
+    finally:
+        stopped = stop(folder)
+
+    assert start_result["device"] == "emulator-5554"
+    assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+
+
+def test_android_named_shot_reports_persistent_inactive_with_unknown_lock_and_cleans_up(
+    tmp_path, monkeypatch
+):
+    state = install_fake_android(tmp_path, monkeypatch)
+    (state / "running").mkdir()
+    (state / "running" / "emulator-5556").write_text("Other_AVD", encoding="utf-8")
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    monkeypatch.setenv("FAKE_ANDROID_PERSISTENT_INACTIVE", "1")
+    monkeypatch.setenv("FAKE_ANDROID_UNKNOWN_POLICY", "1")
+    config = write_config(tmp_path)
+    folder = tmp_path / "session"
+    shot = tmp_path / "must-not-exist.png"
+
+    start(config, folder)
+    try:
+        response = call(
+            "--live-send", str(folder),
+            json.dumps({"command": "shot", "screen": "home", "out": str(shot)}),
+        )
+        assert response.returncode == 1, response.stdout + response.stderr
+        result = json.loads(response.stdout)
+        assert result["ok"] is False
+        error = str(result.get("error", ""))
+        assert "lock state unreadable" in error
+        assert "lifecycle=" in error
+        assert "phase=connector capture" in error
+        assert "capture attempts=" in error
+        assert not shot.exists()
+        assert (state / "running" / "emulator-5556").read_text(encoding="utf-8") == "Other_AVD"
+        assert "exec-out screencap -p" not in (state / "calls.log").read_text(encoding="utf-8")
+    finally:
+        stopped = stop(folder)
+
+    assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+    assert running(state) == [state / "running" / "emulator-5556"]
+
+
 def test_android_failed_start_cleans_up_owned_emulator(tmp_path, monkeypatch):
     state = install_fake_android(tmp_path, monkeypatch)
     monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))

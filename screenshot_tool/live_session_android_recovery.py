@@ -17,6 +17,7 @@ from .live_types import LiveError, ShotRequest
 
 _RESTORE_POLL_SECONDS = 0.25
 _OBSERVATION_ERROR_LIMIT = 240
+_OBSERVATION_ERROR_COUNT = 8
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class RecoveryObservations:
         object.__setattr__(
             self,
             "errors",
-            tuple(error[:_OBSERVATION_ERROR_LIMIT] for error in self.errors),
+            tuple(error[:_OBSERVATION_ERROR_LIMIT] for error in self.errors[:_OBSERVATION_ERROR_COUNT]),
         )
 
 
@@ -53,14 +54,27 @@ def capture_named_android_shot(
     capture: Callable[[LiveAppLink, ShotRequest, float, set[str]], Path],
 ) -> Path:
     """Restore a locked or unfocused device once, then capture through the app connector."""
-    deadline = time.monotonic() + min(command_timeout, 30.0)
-    recovery_observations = _restore_tracked_app(session, timeout=max(0.0, deadline - time.monotonic()))
+    started = time.monotonic()
+    caller_deadline = started + command_timeout
+    recovery_deadline: float | None = None
+    restore_started = time.monotonic()
+    recovery_observations = _restore_tracked_app(
+        session, timeout=min(30.0, max(0.0, caller_deadline - restore_started))
+    )
+    if recovery_observations is not None:
+        recovery_deadline = min(caller_deadline, restore_started + 30.0)
     completed: set[str] = set()
+    deadline = recovery_deadline or caller_deadline
+    _require_recovery_time(session, deadline, None, recovery_observations)
+    attempts = 1
     try:
-        return capture(session.app_link, request, max(0.0, deadline - time.monotonic()), completed)
+        return capture(session.app_link, request, deadline - time.monotonic(), completed)
     except LiveError as error:
         if not _is_inactive_lifecycle_error(error.message):
             raise
+        if recovery_deadline is None:
+            recovery_deadline = min(caller_deadline, time.monotonic() + 30.0)
+        deadline = recovery_deadline
         if recovery_observations is None:
             recovery_observations = _restore_tracked_app(
                 session, error.message, max(0.0, deadline - time.monotonic())
@@ -73,17 +87,37 @@ def capture_named_android_shot(
                     session, lifecycle_message,
                     "the app remained inactive until the recovery deadline",
                     recovery_observations or RecoveryObservations(),
+                    failed_phase="connector capture",
+                    capture_attempts=attempts,
+                    elapsed_seconds=time.monotonic() - started,
                 ) from error
             time.sleep(min(_RESTORE_POLL_SECONDS, remaining))
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 continue
             try:
+                attempts += 1
                 return capture(session.app_link, request, remaining, completed)
             except LiveError as retry_error:
                 if not _is_inactive_lifecycle_error(retry_error.message):
                     raise
                 lifecycle_message = retry_error.message
+
+
+def _require_recovery_time(
+    session: AndroidShotRecoveryHost,
+    deadline: float,
+    lifecycle_message: str | None,
+    observations: RecoveryObservations | None,
+) -> None:
+    """Prevent a connector request from starting after the shared deadline."""
+    if deadline - time.monotonic() <= 0:
+        raise _recovery_error(
+            session,
+            lifecycle_message,
+            "the recovery deadline expired before the connector request",
+            observations,
+        )
 
 
 def _restore_tracked_app(
@@ -138,7 +172,7 @@ def _restore_tracked_app(
             except Exception as error:
                 observation_errors.append(f"lock state: {error}")
             foreground = screen.foreground_package(timeout=_remaining_restore_time(deadline))
-            if last_lock_state.locked is True:
+            if last_lock_state is not None and last_lock_state.locked is True:
                 raise _recovery_error(
                     session,
                     lifecycle_message,
@@ -201,6 +235,10 @@ def _recovery_error(
     lifecycle_message: str | None,
     reason: str,
     observations: RecoveryObservations | None = None,
+    *,
+    failed_phase: str = "device restore",
+    capture_attempts: int = 0,
+    elapsed_seconds: float = 0.0,
 ) -> LiveError:
     """Format only observations collected by the bounded recovery operation."""
     window = session._system_window
@@ -227,7 +265,8 @@ def _recovery_error(
         "Android named shot recovery failed: "
         f"{reason[:_OBSERVATION_ERROR_LIMIT]}; {identity}connected package={package or 'unknown'}; "
         f"foreground package={observed or 'unknown'}; {lock_description}; "
-        f"lifecycle={(lifecycle_message or 'not reported by the app')[:_OBSERVATION_ERROR_LIMIT]}"
+        f"lifecycle={(lifecycle_message or 'not reported by the app')[:_OBSERVATION_ERROR_LIMIT]}; "
+        f"phase={failed_phase}; capture attempts={capture_attempts}; elapsed={max(0.0, elapsed_seconds):.2f}s"
         f"{'; ' + '; '.join(observations.errors) if observations.errors else ''}{remedy}"
     )
 

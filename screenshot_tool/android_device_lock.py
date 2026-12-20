@@ -19,7 +19,11 @@ _LOCK_OBSERVATIONS = (
     ("window policy", ("shell", "dumpsys", "window", "policy")),
 )
 _WAKEFULNESS = re.compile(r"\bmWakefulness\s*=\s*(Awake|Asleep|Dozing|Dreaming)\b", re.I)
-_KEYGUARD = re.compile(r"\bm(?:ShowingLockscreen|KeyguardShowing)\s*=\s*(true|false)\b", re.I)
+_KEYGUARD = re.compile(
+    r"\b(?:mShowingLockscreen|mKeyguardShowing|KeyguardStateMonitor\s+mIsShowing)"
+    r"\s*=\s*(true|false)\b",
+    re.I,
+)
 _KEYGUARD_CONTEXT = re.compile(r".{0,48}(?:keyguard|lockscreen|mShowingLockscreen|mKeyguardShowing).{0,80}", re.I)
 
 

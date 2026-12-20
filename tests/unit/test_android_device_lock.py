@@ -3,6 +3,7 @@
 import subprocess
 from unittest.mock import MagicMock
 
+import pytest
 from android_fakes import completed
 
 from screenshot_tool.android_device_lock import parse_device_lock_state
@@ -43,6 +44,36 @@ def test_archived_policy_heading_retains_keyguard_context_without_guessing():
 
     assert state.keyguard_showing is None
     assert "KeyguardServiceDelegate" in (state.error or "")
+
+
+# Trimmed from a real `dumpsys window policy` of the isolated Pixel 9 emulator (ticket 21043).
+_KEYGUARD_MONITOR_POLICY = """WINDOW MANAGER POLICY STATE (dumpsys window policy)
+    mKeyguardOccluded=false mKeyguardOccludedChanged=false mPendingKeyguardOccluded=false
+    KeyguardServiceDelegate
+      showing={showing}
+      deviceHasKeyguard=true
+      KeyguardStateMonitor
+        mIsShowing={showing}
+        mSimSecure=false
+"""
+
+
+@pytest.mark.parametrize(("showing", "locked"), [("false", False), ("true", True)])
+def test_lock_observation_reads_keyguard_state_monitor(showing, locked):
+    state = parse_device_lock_state(
+        "mWakefulness=Awake", _KEYGUARD_MONITOR_POLICY.format(showing=showing)
+    )
+
+    assert state.keyguard_showing is locked
+    assert state.locked is locked
+    assert state.error is None
+
+
+def test_is_showing_outside_keyguard_state_monitor_stays_unknown():
+    state = parse_device_lock_state("mWakefulness=Awake", "OtherWindow\n  mIsShowing=false\n")
+
+    assert state.keyguard_showing is None
+    assert state.locked is None
 
 
 def test_unknown_policy_excerpt_is_capped():

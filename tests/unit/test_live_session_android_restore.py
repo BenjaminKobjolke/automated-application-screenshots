@@ -50,7 +50,6 @@ def test_preflight_restore_allows_one_connector_retry_without_second_launch(tmp_
     session.app_link.request.side_effect = [
         DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
         LiveError("app is in the background (lifecycle: paused)"),
-        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
         DemoEvent(event="screenshot", demo=None, name="home", hwnd=None, png=b"retry"),
     ]
 
@@ -58,7 +57,7 @@ def test_preflight_restore_allows_one_connector_retry_without_second_launch(tmp_
 
     screen.wake_and_dismiss.assert_called_once()
     assert screen.launch_app.call_args.args == ("com.example.app",)
-    assert session.app_link.request.call_count == 4
+    assert session.app_link.request.call_count == 3
     assert (tmp_path / "home.png").read_bytes() == b"retry"
 
 
@@ -114,7 +113,7 @@ def test_named_shot_wake_failure_keeps_tracked_package_and_lock_diagnostics(tmp_
     assert "keyguard showing or device asleep" in error.value.message
 
 
-def test_named_android_shot_reports_unreadable_lock_without_claiming_keyguard(tmp_path):
+def test_named_android_shot_reports_unreadable_lock_without_claiming_keyguard(tmp_path, monkeypatch):
     session, emulator = make_session(tmp_path)
     screen = MagicMock(spec=DeviceScreen)
     unreadable = DeviceLockState(None, None, "permission denied")
@@ -122,53 +121,50 @@ def test_named_android_shot_reports_unreadable_lock_without_claiming_keyguard(tm
     screen.foreground_package.return_value = "com.example.app"
     emulator.device_screen.return_value = screen
     session._system_window = SystemWindow(screen, "com.example.app")
-    session.app_link.request.side_effect = [
-        LiveError("app is in the background (lifecycle: paused)"),
-        LiveError("app is in the background (lifecycle: paused)"),
-    ]
+    session.app_link.request.side_effect = LiveError("app is in the background (lifecycle: paused)")
+    _use_fake_recovery_clock(monkeypatch)
 
     with pytest.raises(LiveError) as error:
         session.shot(ShotRequest("home", tmp_path / "home.png"))
 
     assert "lock state unreadable" in error.value.message
     assert "permission denied" in error.value.message
+    assert "phase=connector capture" in error.value.message
+    assert "capture attempts=" in error.value.message
+    assert "elapsed=" in error.value.message
     assert "keyguard showing" not in error.value.message
     assert "connected package=com.example.app" in error.value.message
     assert not (tmp_path / "home.png").exists()
     screen.capture_png.assert_not_called()
 
 
-def test_named_android_shot_keeps_package_unknown_when_identity_was_not_recorded(tmp_path):
+def test_named_android_shot_keeps_package_unknown_when_identity_was_not_recorded(tmp_path, monkeypatch):
     session, emulator = make_session(tmp_path)
     screen = MagicMock(spec=DeviceScreen)
-    screen.device_lock_state.return_value = DeviceLockState(False, True)
+    screen.device_lock_state.return_value = DeviceLockState(True, False)
     screen.foreground_package.return_value = None
     emulator.device_screen.return_value = screen
-    session.app_link.request.side_effect = [
-        LiveError("app is in the background (lifecycle: paused)"),
-        LiveError("app is in the background (lifecycle: paused)"),
-    ]
+    session.app_link.request.side_effect = LiveError("app is in the background (lifecycle: paused)")
+    _use_fake_recovery_clock(monkeypatch)
 
     with pytest.raises(LiveError) as error:
         session.shot(ShotRequest("home", tmp_path / "home.png"))
 
     assert "connected package=unknown" in error.value.message
     assert "lock state unreadable" not in error.value.message
-    assert "unlock the emulator and retry" in error.value.message
+    assert "relaunch the app and retry the named capture" in error.value.message
     screen.launch_app.assert_not_called()
     assert not (tmp_path / "home.png").exists()
 
 
-def test_missing_package_keeps_app_only_behavior_after_inactive_capture(tmp_path):
+def test_missing_package_keeps_app_only_behavior_after_inactive_capture(tmp_path, monkeypatch):
     session, emulator = make_session(tmp_path)
     screen = MagicMock(spec=DeviceScreen)
     screen.device_lock_state.return_value = DeviceLockState(True, False)
     screen.foreground_package.return_value = None
     emulator.device_screen.return_value = screen
-    session.app_link.request.side_effect = [
-        LiveError("app is in the background (lifecycle: paused)"),
-        LiveError("app is in the background (lifecycle: paused)"),
-    ]
+    session.app_link.request.side_effect = LiveError("app is in the background (lifecycle: paused)")
+    _use_fake_recovery_clock(monkeypatch)
 
     with pytest.raises(LiveError) as error:
         session.shot(ShotRequest("home", tmp_path / "home.png"))
@@ -177,7 +173,7 @@ def test_missing_package_keeps_app_only_behavior_after_inactive_capture(tmp_path
     assert "device awake and keyguard clear" in error.value.message
     assert "unlock the emulator and retry" not in error.value.message
     screen.launch_app.assert_not_called()
-    assert session.app_link.request.call_count == 2
+    assert session.app_link.request.call_count > 2
     assert not (tmp_path / "home.png").exists()
 
 
@@ -256,14 +252,14 @@ def test_restore_observations_include_selected_device_and_bound_error_text(tmp_p
 def test_named_shot_waits_for_real_capture_after_several_inactive_responses(tmp_path):
     session, emulator = make_session(tmp_path)
     screen = MagicMock(spec=DeviceScreen)
-    screen.device_lock_state.return_value = DeviceLockState(False, False)
+    screen.device_lock_state.return_value = DeviceLockState(True, False)
     screen.foreground_package.return_value = "com.example.app"
     emulator.device_screen.return_value = screen
     session._system_window = SystemWindow(screen, "com.example.app")
     session.app_link.request.side_effect = [
+        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
         LiveError("app lifecycle: inactive"), LiveError("app lifecycle: paused"),
         LiveError("app lifecycle: inactive"),
-        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
         DemoEvent(event="screenshot", demo=None, name="home", hwnd=None, png=b"real-image"),
     ]
 
@@ -272,3 +268,73 @@ def test_named_shot_waits_for_real_capture_after_several_inactive_responses(tmp_
     assert result.read_bytes() == b"real-image"
     assert session.app_link.request.call_count == 5
     screen.wake_and_dismiss.assert_called_once()
+
+
+def test_unreadable_lock_during_inactive_restore_can_still_capture_connector_image(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.device_lock_state.side_effect = RuntimeError("policy unavailable")
+    screen.foreground_package.return_value = "com.example.app"
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+    session.app_link.request.side_effect = [
+        LiveError("app lifecycle: inactive"),
+        DemoEvent(event="navigated", demo=None, name="home", hwnd=None),
+        DemoEvent(event="screenshot", demo=None, name="home", hwnd=None, png=b"resumed"),
+    ]
+
+    result = session.shot(ShotRequest("home", tmp_path / "home.png"))
+
+    assert result.read_bytes() == b"resumed"
+    screen.wake_and_dismiss.assert_called_once()
+
+
+def test_capture_does_not_start_connector_request_after_device_commands_use_deadline(tmp_path, monkeypatch):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    now = [0.0]
+    monkeypatch.setattr("screenshot_tool.live_session_android_recovery.time.monotonic", lambda: now[0])
+    screen.device_lock_state.return_value = DeviceLockState(False, True)
+    screen.wake_and_dismiss.side_effect = lambda **_kwargs: now.__setitem__(0, 5.0)
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+
+    with pytest.raises(LiveError, match="deadline"):
+        capture_named_android_shot(
+            session,
+            ShotRequest("home", tmp_path / "home.png"),
+            4.0,
+            lambda *_args: pytest.fail("connector request started after deadline"),
+        )
+
+    session.app_link.request.assert_not_called()
+    assert not (tmp_path / "home.png").exists()
+
+
+def test_healthy_android_capture_keeps_full_caller_timeout(tmp_path):
+    session, emulator = make_session(tmp_path)
+    screen = MagicMock(spec=DeviceScreen)
+    screen.device_lock_state.return_value = DeviceLockState(True, False)
+    screen.foreground_package.return_value = "com.example.app"
+    emulator.device_screen.return_value = screen
+    session._system_window = SystemWindow(screen, "com.example.app")
+    received = []
+
+    result = capture_named_android_shot(
+        session,
+        ShotRequest("home", tmp_path / "home.png"),
+        60.0,
+        lambda _link, _request, timeout, _completed: received.append(timeout) or tmp_path / "home.png",
+    )
+
+    assert result == tmp_path / "home.png"
+    assert received[0] > 59.0
+
+
+def _use_fake_recovery_clock(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr("screenshot_tool.live_session_android_recovery.time.monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        "screenshot_tool.live_session_android_recovery.time.sleep",
+        lambda seconds: now.__setitem__(0, now[0] + seconds),
+    )
