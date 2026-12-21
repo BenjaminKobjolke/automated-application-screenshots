@@ -17,6 +17,8 @@ _CAPABILITIES = {
     "recover_owned": True,
     "stop_owned_error_recovery": True,
     "adapter_restoration": True,
+    "owned_start_receipts": 1,
+    "legacy_owned_retirement": 1,
 }
 
 

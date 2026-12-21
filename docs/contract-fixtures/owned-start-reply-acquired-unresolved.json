@@ -1,0 +1,40 @@
+{
+  "command": "uv run screenshot-tool --config config.json --live-start C:/sessions/attempt-42 --owned-start-request owned-start-request.json",
+  "exit_code": 1,
+  "reply": {
+    "ok": false,
+    "error": "owned start failed",
+    "cleanup": {
+      "ok": false,
+      "schema_version": 1,
+      "action": "failed",
+      "reason": "receipt_unconfirmed"
+    },
+    "acquisition": {
+      "schema_version": 1,
+      "operation": "owned_start",
+      "recorded": true,
+      "owner": "tickets-app",
+      "request": {
+        "schema_version": 1,
+        "attempt_id": "attempt-42",
+        "app_generation": "8e7d6b2c1aa54b2b84563466e726baa1",
+        "slot": 1,
+        "expected_avd": "Pixel_9_Demos"
+      },
+      "folder": {
+        "path": "C:\\sessions\\attempt-42",
+        "device": 1234567890,
+        "inode": 281474976710700
+      },
+      "avd": "Pixel_9_Demos",
+      "upstream_generation": "3f1c9a7e5b2d4c6e8a0b1d3f5e7c9a1b3d5f7e9c1a3b5d7f",
+      "serial": null,
+      "state": "acquired_unresolved",
+      "cleanup_scope": null,
+      "released": false,
+      "restoration_complete": false,
+      "restoration": null
+    }
+  }
+}

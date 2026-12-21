@@ -6,6 +6,9 @@ import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from screenshot_tool import live_acquisition_release
+from screenshot_tool.live_acquisition_release import REASON_RECEIPT_UNCONFIRMED, ReleaseTarget
+from screenshot_tool.live_acquisition_types import CleanupScope
 from screenshot_tool.live_control import SessionFile, SessionGone, send_line, session_bound_to
 from screenshot_tool.live_owned_stop import SHUTDOWN_TIMEOUT_SECONDS, stop_reservation_processes
 from screenshot_tool.live_ownership import LiveOwner, OwnedSession
@@ -75,7 +78,7 @@ def cleanup_owned(
             reservations, directory, caller, record, expected_generation
         )
         if not owned:
-            return _noop("not_owned")
+            return _reconcile_or_noop(reservations, caller, expected_generation)
 
         return _stop_and_release(reservations, directory, caller, owned, session is not None)
 
@@ -112,23 +115,55 @@ def _stop_and_release(
         failure = stop_reservation_processes(reservation)
         if failure:
             return _fail_all(store, fenced, failure)
+    # Proof of shutdown is durable before any metadata or reservation is removed.
+    if not _record_upstream(store, caller, fenced, released=False):
+        return _fail_all(store, fenced, REASON_RECEIPT_UNCONFIRMED)
 
-    current_record = OwnedSession.read_owner_record(directory)
-    if current_record is not None and _record_matches(current_record, caller, fenced):
-        session = SessionFile.read(directory)
-        server = next(
-            (reservation.server for reservation in fenced if reservation.generation == current_record.generation),
-            None,
-        )
-        if session_bound_to(session, server):
-            SessionFile.remove(directory)
-        (directory / "live-owner.json").unlink(missing_ok=True)
-
+    _remove_owner_metadata(directory, caller, fenced)
     for reservation in fenced:
         if not store.release(reservation.avd, reservation.generation):
             return _fail_all(store, fenced, "reservation_release_unconfirmed")
-
+    if not _record_upstream(store, caller, fenced, released=True):
+        return OwnedCleanupResult(False, "failed", REASON_RECEIPT_UNCONFIRMED)
     return OwnedCleanupResult(True, "stopped", "owned_resources_cleaned")
+
+
+def _remove_owner_metadata(directory: Path, caller: LiveOwner, fenced: list[AvdReservation]) -> None:
+    """Remove only the session and owner markers of the stopped generation."""
+    current_record = OwnedSession.read_owner_record(directory)
+    if current_record is None or not _record_matches(current_record, caller, fenced):
+        return
+    session = SessionFile.read(directory)
+    server = next(
+        (reservation.server for reservation in fenced if reservation.generation == current_record.generation),
+        None,
+    )
+    if session_bound_to(session, server):
+        SessionFile.remove(directory)
+    (directory / "live-owner.json").unlink(missing_ok=True)
+
+
+def _record_upstream(
+    store: ReservationStore, caller: LiveOwner, fenced: list[AvdReservation], *, released: bool
+) -> bool:
+    """Owned stop proves upstream cleanup only; it never discharges App restoration obligations."""
+    return all(
+        live_acquisition_release.record_release(
+            ReleaseTarget(store, caller.value, reservation.generation), CleanupScope.UPSTREAM, released=released
+        )
+        for reservation in fenced
+    )
+
+
+def _reconcile_or_noop(
+    store: ReservationStore, caller: LiveOwner, expected_generation: str | None
+) -> OwnedCleanupResult:
+    """A retry may finish only a release whose shutdown proof was already persisted."""
+    if expected_generation is not None and live_acquisition_release.finish_proven_release(
+        ReleaseTarget(store, caller.value, expected_generation)
+    ):
+        return OwnedCleanupResult(True, "stopped", "owned_resources_cleaned")
+    return _noop("not_owned")
 
 
 def _send_owned_stop(

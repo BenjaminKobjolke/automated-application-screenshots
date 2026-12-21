@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO, TextIO
 
+from screenshot_tool.live_acquisition_types import OwnedStartRequest
 from screenshot_tool.live_config import LiveSettings, LiveTarget
 from screenshot_tool.live_control import SessionFile, SessionGone, send_line
 from screenshot_tool.live_owned_cleanup import OwnedCleanupResult, cleanup_owned
@@ -45,18 +46,25 @@ def start_owned(
     output: TextIO | None = None,
     *,
     store: ReservationStore | None = None,
+    request: OwnedStartRequest | None = None,
 ) -> int:
     """Claim the AVD and folder before spawning the generation-fenced server."""
     try:
         caller = LiveOwner.parse(owner.value if isinstance(owner, LiveOwner) else owner)
     except (TypeError, ValueError):
         return _refusal(REASON_INVALID_OWNER, output)
+    if request is not None:
+        from screenshot_tool.live_owned_start_receipt import OwnedStartContext, start_with_receipt
+
+        directory = Path(folder).expanduser().resolve()
+        context = OwnedStartContext(directory, settings, caller, store or ReservationStore(), request)
+        return start_with_receipt(context, output)
     avd = settings.avd
     if settings.target is not LiveTarget.ANDROID_EMULATOR or not avd:
         return _refusal(REASON_AVD_REQUIRED, output)
 
     directory = Path(folder).expanduser().resolve()
-    if _folder_in_use(directory):
+    if folder_in_use(directory):
         return _refusal(REASON_FOLDER_IN_USE, output)
 
     reservations = store or ReservationStore()
@@ -69,7 +77,18 @@ def start_owned(
     refused = _claim_folder(owned, reservations, output)
     if refused is not None:
         return refused
+    return launch_claimed(owned, settings, caller, reservations, output)
 
+
+def launch_claimed(
+    owned: OwnedSession,
+    settings: LiveSettings,
+    caller: LiveOwner,
+    reservations: ReservationStore,
+    output: TextIO | None,
+) -> int:
+    """Spawn the server for an already claimed generation and write one start reply."""
+    directory, avd, generation = owned.folder, owned.avd, owned.generation
     process: subprocess.Popen[bytes] | None = None
     identity: ProcessIdentity | None = None
     try:
@@ -104,7 +123,7 @@ def start_owned(
         if process is not None and identity is None:
             _terminate_child(process)
         cleanup = _cleanup_after_failure(directory, caller, reservations, process, generation)
-        return _write_response(
+        return write_response(
             {
                 "ok": False,
                 "error": str(error),
@@ -115,7 +134,7 @@ def start_owned(
         )
 
 
-def _folder_in_use(directory: Path) -> bool:
+def folder_in_use(directory: Path) -> bool:
     return any(
         (directory / name).exists()
         for name in ("live-owner.json", _SESSION_FILE_NAME, _RECOVERY_FILE_NAME)
@@ -170,7 +189,7 @@ def _write_ready(
     ):
         raise SessionGone("generation fenced before ready reply")
     response.update(owner=owned.owner, generation=owned.generation, avd=owned.avd)
-    return _write_response(response, output, 0)
+    return write_response(response, output, 0)
 
 
 def _claim_folder(
@@ -184,7 +203,7 @@ def _claim_folder(
         return _refusal(REASON_FOLDER_IN_USE, output)
     except OSError as error:
         reservations.release(owned.avd, owned.generation)
-        return _write_response({"ok": False, "error": str(error)}, output, 1)
+        return write_response({"ok": False, "error": str(error)}, output, 1)
 
 
 def _write_failure(
@@ -194,8 +213,8 @@ def _write_failure(
     failure = _failure_response(response, cleanup)
     if cleanup.ok and _is_occupied_error(response.get("error")):
         failure["reason"] = REASON_OCCUPIED
-        return _write_response(failure, output, 4)
-    return _write_response(failure, output, 1)
+        return write_response(failure, output, 4)
+    return write_response(failure, output, 1)
 
 
 def await_session_file(directory: Path, process: subprocess.Popen[bytes]) -> SessionFile:
@@ -262,12 +281,13 @@ def _is_occupied_error(error: object) -> bool:
 
 
 def _refusal(reason: str, output: TextIO | None) -> int:
-    return _write_response({"ok": False, "reason": reason}, output, 4)
+    return write_response({"ok": False, "reason": reason}, output, 4)
 
 
-def _write_response(
+def write_response(
     response: dict[str, object], output: TextIO | None, exit_code: int
 ) -> int:
+    """Write one compact JSON reply line and return the exit code."""
     stream = output if output is not None else sys.stdout
     stream.write(json.dumps(response, separators=(",", ":")) + "\n")
     stream.flush()

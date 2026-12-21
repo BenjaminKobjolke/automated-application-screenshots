@@ -315,6 +315,7 @@ For compatibility, the dedicated `--live-recover-owned` command remains availabl
 Keep the app's authorized generation separate from the screenshot tool's upstream generation. The app generation authorizes the adapter's own slot; `--expected-generation` must be the upstream generation recorded when that specific screenshot-tool session was created. Status can advertise capabilities and show owner-scoped progress, but status never authorizes takeover. Tickets App todo #20259 consumes this contract and performs the specifically approved failed-session retirement and fresh-session lifecycle; this prerequisite only implements and tests the screenshot tool operation.
 
 The [recovery guide](LIVE_RECOVERY.md) documents the complete request and reply contract, capability discovery, budgets, refusal and failure reasons, retry rules, and adapter recipe.
+The [owned startup and retirement contract](LIVE_OWNED_START.md) documents durable failed-start receipts, replay, and the separately guarded legacy path for the Tickets App adapter.
 
 #### Android emulator sessions
 

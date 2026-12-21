@@ -15,6 +15,7 @@ import psutil
 
 from . import live_owned_start
 from .emulator_claim import OwnedClaim
+from .live_acquisition_types import OwnedStartRequest
 from .live_cli import LiveCLI
 from .live_config import LiveSettings
 from .live_control import ControlServer, SessionFile, SessionGone, send_line
@@ -43,7 +44,8 @@ from .process_tree import kill_process_tree
 _SESSION_FILE_TIMEOUT = 10.0
 
 
-def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = None) -> int:
+def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = None,
+          *, owned_request: OwnedStartRequest | None = None) -> int:
     """Start a detached live session and print its successful start reply."""
     directory = Path(folder).expanduser().resolve()
     try:
@@ -51,7 +53,9 @@ def start(folder: str | Path, settings: LiveSettings, output: TextIO | None = No
     except ValueError:
         return _refusal(REASON_INVALID_OWNER, output)
     if owner is not None:
-        return live_owned_start.start_owned(directory, settings, owner, output)
+        return live_owned_start.start_owned(directory, settings, owner, output, request=owned_request)
+    if owned_request is not None:
+        return _write_response({"ok": False, "reason": REASON_INVALID_OWNER}, output, 4)
     blocker = _ordinary_start_blocker(directory, settings)
     if blocker is not None:
         return _refusal(blocker, output)

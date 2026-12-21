@@ -6,17 +6,12 @@ from argparse import Namespace
 from unittest.mock import MagicMock
 
 import pytest
+from live_main_helpers import run_main
 
-from screenshot_tool import live_main, live_recovery_cli, main
+from screenshot_tool import live_main, live_recovery_cli
 from screenshot_tool.live_cli import LiveCLI
 from screenshot_tool.live_config import LiveSettings, LiveTarget
 from screenshot_tool.live_session import LiveSession
-
-
-def run_main(monkeypatch, *arguments: str) -> int:
-    monkeypatch.setattr(main, "setup_utf8_console", lambda: None)
-    monkeypatch.setattr("sys.argv", ["screenshot-tool", *arguments])
-    return main.main()
 
 
 def test_live_start_requires_config(monkeypatch):
@@ -263,6 +258,7 @@ def test_run_live_passes_log_dir_to_live_session(monkeypatch, tmp_path, log_dir)
     monkeypatch.setattr(live_main, "LiveCLI", lambda *_args: live_cli)
     args = Namespace(
         live_start=None,
+        owned_start_request=None,
         live_log_dir=str(tmp_path / log_dir) if log_dir else None,
     )
 

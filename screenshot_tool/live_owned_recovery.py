@@ -5,6 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from screenshot_tool import live_acquisition_release
+from screenshot_tool.live_acquisition_release import ReleaseTarget
+from screenshot_tool.live_acquisition_store import REASON_SCOPE_CONFLICT
 from screenshot_tool.live_control import SessionFile
 from screenshot_tool.live_owned_stop import stop_reservation_processes
 from screenshot_tool.live_ownership import LiveOwner, OwnedSession
@@ -20,6 +23,8 @@ from screenshot_tool.live_recovery_outcome import (
     RecoveryResult,
     finish_receipt,
     has_matching_receipt,
+    receipt_unconfirmed,
+    record_acquisition_release,
     reservation_matches,
     result,
 )
@@ -97,6 +102,12 @@ def _recover_owned_locked(
     if not directory.is_dir():
         return _refused(RecoveryReason.OWNERSHIP_UNVERIFIABLE)
     binding = RecoveryBinding(caller, expected_generation, directory, request)
+    acquisition = live_acquisition_release.binding_refusal(
+        ReleaseTarget(store, caller.value, expected_generation), directory, request.avd, binding.digest
+    )
+    if acquisition is not None:
+        reason = RecoveryReason.REQUEST_MISMATCH if acquisition == REASON_SCOPE_CONFLICT else None
+        return _refused(reason or RecoveryReason.OWNERSHIP_UNVERIFIABLE)
     recovery_store = RecoveryStore(directory)
     existing_sidecar = recovery_store.read()
     owner_record = OwnedSession.read_owner_record(directory)
@@ -107,7 +118,7 @@ def _recover_owned_locked(
         return refusal
     current = store.held_avd(request.avd)
     if current is None:
-        return _already_recovered_or_unverifiable(existing_sidecar, binding)
+        return _already_recovered_or_unverifiable(store, existing_sidecar, binding)
     refusal = _held_reservation_refusal(current, existing_sidecar, binding)
     if refusal is not None:
         return refusal
@@ -135,7 +146,12 @@ def _refused(reason: RecoveryReason, exit_code: int = 4) -> RecoveryResult:
     return result(reason, RecoveryAction.REFUSED, exit_code)
 
 
-def _already_recovered(binding: RecoveryBinding, progress: RestorationProgress) -> RecoveryResult:
+def _already_recovered(
+    store: ReservationStore, binding: RecoveryBinding, progress: RestorationProgress
+) -> RecoveryResult:
+    """Reconcile a release interrupted before its acquisition receipt, then report it."""
+    if not record_acquisition_release(store, binding, progress, released=True):
+        return receipt_unconfirmed(binding, progress, released=True)
     return result(
         RecoveryReason.ALREADY_RECOVERED,
         RecoveryAction.NOOP,
@@ -163,7 +179,7 @@ def _recover_without_owner_record(
     if record is not None and has_matching_receipt(existing_sidecar, binding):
         current = store.held_avd(binding.request.avd)
         if current is None:
-            return _already_recovered(binding, record.progress)
+            return _already_recovered(store, binding, record.progress)
         if reservation_matches(current, binding) and _fenced_for(current, binding):
             return finish_receipt(store, recovery_store, binding, record.progress)
         return _refused(RecoveryReason.STALE_GENERATION)
@@ -185,11 +201,11 @@ def _owner_record_refusal(owner_record: OwnedSession, binding: RecoveryBinding) 
 
 
 def _already_recovered_or_unverifiable(
-    existing_sidecar: RecoveryRead, binding: RecoveryBinding
+    store: ReservationStore, existing_sidecar: RecoveryRead, binding: RecoveryBinding
 ) -> RecoveryResult:
     record = existing_sidecar.record
     if record is not None and has_matching_receipt(existing_sidecar, binding):
-        return _already_recovered(binding, record.progress)
+        return _already_recovered(store, binding, record.progress)
     return _refused(RecoveryReason.OWNERSHIP_UNVERIFIABLE)
 
 

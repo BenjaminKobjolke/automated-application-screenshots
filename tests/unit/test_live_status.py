@@ -27,6 +27,8 @@ def test_status_lists_capabilities_and_hides_session_secrets(tmp_path, monkeypat
     assert result["capabilities"]["recover_owned"] is True
     assert result["capabilities"]["stop_owned_error_recovery"] is True
     assert result["capabilities"]["adapter_restoration"] is True
+    assert result["capabilities"]["owned_start_receipts"] == 1
+    assert result["capabilities"]["legacy_owned_retirement"] == 1
     assert result["recovery_schema_version"] == 1
     assert result["session"] == {
         "kind": "owned",

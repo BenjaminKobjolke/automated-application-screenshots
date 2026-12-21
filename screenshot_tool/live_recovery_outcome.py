@@ -6,6 +6,9 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from screenshot_tool import live_acquisition_release
+from screenshot_tool.live_acquisition_release import ReleaseTarget
+from screenshot_tool.live_acquisition_types import CleanupScope, RestorationEvidence
 from screenshot_tool.live_control import SessionFile, session_bound_to
 from screenshot_tool.live_ownership import OwnedSession
 from screenshot_tool.live_recovery_device import RecoveredDevice
@@ -166,13 +169,37 @@ def has_matching_receipt(read: RecoveryRead, binding: RecoveryBinding) -> bool:
     )
 
 
+def record_acquisition_release(
+    reservations: ReservationStore, binding: RecoveryBinding, progress: RestorationProgress, *, released: bool
+) -> bool:
+    """Bind restoration-scope proof or release to the original acquisition, when one is recorded."""
+    target = ReleaseTarget(reservations, binding.owner.value, binding.expected_generation)
+    evidence = RestorationEvidence(binding.digest, progress)
+    return live_acquisition_release.record_release(target, CleanupScope.RESTORATION, evidence, released=released)
+
+
+def receipt_unconfirmed(binding: RecoveryBinding, progress: RestorationProgress, *, released: bool) -> RecoveryResult:
+    """The acquisition receipt could not be written; a retry with the same request reconciles it."""
+    return result(
+        RecoveryReason.RECEIPT_UNCONFIRMED,
+        RecoveryAction.FAILED,
+        1,
+        binding=binding,
+        progress=progress,
+        released=released,
+        complete=True,
+    )
+
+
 def finish_receipt(
     reservations: ReservationStore,
     recovery_store: RecoveryStore,
     binding: RecoveryBinding,
     progress: RestorationProgress,
 ) -> RecoveryResult:
-    """Remove receipted metadata, then release the exact reservation last."""
+    """Persist acquisition proof, remove receipted metadata, release last, then confirm release."""
+    if not record_acquisition_release(reservations, binding, progress, released=False):
+        return receipt_unconfirmed(binding, progress, released=False)
     try:
         remove_matching_metadata(binding, recovery_store)
         released = reservations.finalize_recovery(binding, recovery_store=recovery_store)
@@ -187,6 +214,8 @@ def finish_receipt(
             progress=progress,
             complete=True,
         )
+    if not record_acquisition_release(reservations, binding, progress, released=True):
+        return receipt_unconfirmed(binding, progress, released=True)
     return result(
         RecoveryReason.OWNED_RESOURCES_CLEANED,
         RecoveryAction.STOPPED,

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "request": {
+    "schema_version": 1,
+    "owner": "4ffc5552d0d74cc2a2114636ceab398d",
+    "app_generation": "8e7d6b2c1aa54b2b84563466e726baa1",
+    "slot": 1,
+    "folder": "D:/CodexTemp/tickets-watcher/temp/tickets-mobile-ui-driver",
+    "avd": "Pixel_9_Demos",
+    "authorization": "session-4170-Q5173"
+  },
+  "attempt_ended": true,
+  "restoration": {
+    "complete": true,
+    "app_was_installed": null,
+    "network_enabled": null,
+    "rotation": null
+  },
+  "journal": {
+    "sha256": "9b74c9897bac770ffc029102a200c5de2b8c4d6e0f1a3b5c7d9e1f3a5b7c9d1e",
+    "schema_version": 1,
+    "state": "error",
+    "upstream_handle": null,
+    "acquired_resources": []
+  },
+  "provider_metadata_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

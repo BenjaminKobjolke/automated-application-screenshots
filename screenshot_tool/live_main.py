@@ -35,6 +35,16 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--live-start", metavar="FOLDER", help="Start a detached live session")
     parser.add_argument(
+        "--owned-start-request",
+        metavar="REQUEST.json",
+        help="Versioned original-attempt request that makes an owned start replayable",
+    )
+    parser.add_argument(
+        "--live-owned-start-result",
+        metavar="FOLDER",
+        help="Replay stored owned-start evidence for --owned-start-request without launching",
+    )
+    parser.add_argument(
         "--live-send",
         metavar=("FOLDER", "JSON"),
         nargs=2,
@@ -47,6 +57,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--live-recover-owned", metavar="FOLDER", help="Safely recover this caller's errored owned session"
     )
+    parser.add_argument(
+        "--live-retire-legacy-owned",
+        metavar="FOLDER",
+        help="Retire the one authorized legacy owned session's stale metadata (no config, no stop)",
+    )
+    parser.add_argument("--retirement-request", metavar="REQUEST.json")
     parser.add_argument("--expected-generation", metavar="GENERATION")
     parser.add_argument("--restore-request", metavar="REQUEST.json")
     parser.add_argument(
@@ -84,6 +100,8 @@ def is_one_shot(args: argparse.Namespace) -> bool:
             args.live_stop_owned,
             args.live_recover_owned,
             args.live_status,
+            args.live_owned_start_result,
+            args.live_retire_legacy_owned,
         )
     )
 
@@ -145,6 +163,14 @@ def dispatch_one_shot(args: argparse.Namespace) -> int:
         folder = None if args.live_status is True else args.live_status
         print(json.dumps(owned_status(folder), separators=(",", ":")))
         return 0
+    if args.live_owned_start_result is not None:
+        from .live_acquisition_cli import replay_owned_start
+
+        return replay_owned_start(args.live_owned_start_result, args.owned_start_request)
+    if args.live_retire_legacy_owned is not None:
+        from .live_legacy_retirement_cli import retire_legacy_cli
+
+        return retire_legacy_cli(args.live_retire_legacy_owned, args.retirement_request)
     raise ValueError("no detached live command was selected")
 
 
@@ -162,8 +188,14 @@ def run_live(
     """Start live mode or serve a detached session."""
     if args.live_start is not None:
         from . import live_detached
+        request = None
+        if args.owned_start_request:
+            from .live_acquisition_cli import EXIT_REFUSED, read_request
 
-        return live_detached.start(args.live_start, settings)
+            request = read_request(args.owned_start_request)
+            if request is None:
+                return EXIT_REFUSED
+        return live_detached.start(args.live_start, settings, owned_request=request)
     AppLogger.info("Starting live screenshot session")
     log_dir = Path(args.live_log_dir) if args.live_log_dir else None
     return LiveCLI(

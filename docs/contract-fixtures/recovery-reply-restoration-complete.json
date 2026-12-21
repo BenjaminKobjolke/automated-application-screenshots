@@ -1,0 +1,21 @@
+{
+  "command": "uv run screenshot-tool --live-recover-owned C:/sessions/attempt-42 --expected-generation 3f1c9a7e5b2d4c6e8a0b1d3f5e7c9a1b3d5f7e9c1a3b5d7f --restore-request recovery-request.json",
+  "exit_code": 0,
+  "reply": {
+    "schema_version": 1,
+    "operation": "recover_owned",
+    "ok": true,
+    "action": "stopped",
+    "reason": "owned_resources_cleaned",
+    "restoration_complete": true,
+    "released": true,
+    "matched_generation": "3f1c9a7e5b2d4c6e8a0b1d3f5e7c9a1b3d5f7e9c1a3b5d7f",
+    "avd": "Pixel_9_Demos",
+    "request_digest": "5d41402abc4b2a76b9719d911017c592ae2fd4ac6c64ed4b96d1b3a8e9f0c2d1",
+    "restoration": {
+      "uninstall_package": "done",
+      "rotation": "done",
+      "network_enabled": "done"
+    }
+  }
+}

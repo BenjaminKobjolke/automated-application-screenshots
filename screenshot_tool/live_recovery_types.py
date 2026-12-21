@@ -110,6 +110,7 @@ class RecoveryReason(str, Enum):
     SHUTDOWN_UNCONFIRMED = "shutdown_unconfirmed"
     RESTORATION_REQUEST_REQUIRED = "restoration_request_required"
     INVALID_REQUEST = "invalid_request"
+    RECEIPT_UNCONFIRMED = "receipt_unconfirmed"
 
 
 class ShutdownFailure(str, Enum):

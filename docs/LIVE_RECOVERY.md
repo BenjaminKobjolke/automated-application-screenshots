@@ -1,5 +1,11 @@
 # Recovering an owned Android live session
 
+For durable failed-start evidence, original-attempt replay and the separately authorized legacy
+retirement command, see the [owned startup and retirement contract](LIVE_OWNED_START.md). Machine-readable
+examples of a complete restoration request and its completed reply are
+`docs/contract-fixtures/recovery-request.json` and
+`docs/contract-fixtures/recovery-reply-restoration-complete.json`.
+
 `--live-recover-owned` and the compatible `--live-stop-owned` entry point can recover a shared Android live session whose reservation is in `error`. They let the same authorized caller restore the app and device state recorded in its durable journal, even when the emulator must be cold-booted. The reservation remains held until every requested restoration and owned-resource shutdown has been confirmed.
 
 This operation is for a trusted adapter that already owns the session. It does not discover or grant ownership, infer authority from a status response, or take over another caller's session.

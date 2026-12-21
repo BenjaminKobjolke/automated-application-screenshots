@@ -1,0 +1,11 @@
+{
+  "command": "uv run screenshot-tool --live-retire-legacy-owned D:/CodexTemp/tickets-watcher/temp/tickets-mobile-ui-driver --retirement-request legacy-retirement-request.json",
+  "exit_code": 4,
+  "reply": {
+    "ok": false,
+    "schema_version": 1,
+    "operation": "legacy_owned_retirement",
+    "action": "refused",
+    "reason": "legacy_snapshot_changed"
+  }
+}

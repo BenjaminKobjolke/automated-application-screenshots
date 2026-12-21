@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "avd": "Pixel_9_Demos",
+  "restoration": {
+    "uninstall_package": "de.xida.example",
+    "rotation": {
+      "accelerometer_rotation": "1",
+      "user_rotation": "0"
+    },
+    "network_enabled": true
+  }
+}

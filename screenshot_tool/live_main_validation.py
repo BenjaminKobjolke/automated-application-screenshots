@@ -14,19 +14,39 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         args.live_stop_owned is not None,
         args.live_recover_owned is not None,
         args.live_status is not None,
+        args.live_owned_start_result is not None,
+        args.live_retire_legacy_owned is not None,
     ]
     if sum(one_shot_modes) > 1:
         parser.error(
             "--live-start, --live-send, --live-stop, --live-stop-owned, "
-            "--live-recover-owned and --live-status "
-            "cannot be combined"
+            "--live-recover-owned, --live-status, --live-owned-start-result and "
+            "--live-retire-legacy-owned cannot be combined"
         )
     if args.live and any(one_shot_modes):
         parser.error("--live cannot be combined with a detached live command")
     if args.live_start is not None and not args.config:
         parser.error("--live-start requires --config")
     _validate_owned_args(parser, args)
+    has_start_command = args.live_start is not None or args.live_owned_start_result is not None
+    if args.owned_start_request and not has_start_command:
+        parser.error("--owned-start-request requires --live-start or --live-owned-start-result")
+    if args.live_owned_start_result is not None and not args.owned_start_request:
+        parser.error("--live-owned-start-result requires --owned-start-request")
+    _validate_retirement_args(parser, args)
     _validate_live_options(parser, args)
+
+
+def _validate_retirement_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Legacy retirement takes exactly its request file and never a generation or restore request."""
+    if args.live_retire_legacy_owned is None:
+        if args.retirement_request is not None:
+            parser.error("--retirement-request requires --live-retire-legacy-owned")
+        return
+    if not args.retirement_request:
+        parser.error("--live-retire-legacy-owned requires --retirement-request")
+    if args.config or args.owned_start_request:
+        parser.error("--live-retire-legacy-owned cannot be combined with --config or --owned-start-request")
 
 
 def _validate_owned_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

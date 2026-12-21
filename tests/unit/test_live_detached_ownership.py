@@ -47,6 +47,27 @@ def test_owned_start_delegates_to_owned_start_module(monkeypatch, tmp_path):
     )
 
 
+def test_owned_start_request_is_forwarded_only_with_an_owner(monkeypatch, tmp_path):
+    from screenshot_tool.live_acquisition_types import OwnedStartRequest
+
+    request = OwnedStartRequest("attempt-1", "app-generation-1", 1, "Pixel_9_Demos")
+    owned_start = MagicMock(spec=live_owned_start.start_owned, return_value=0)
+    monkeypatch.setattr(live_owned_start, "start_owned", owned_start)
+    monkeypatch.delenv(OWNER_ENV, raising=False)
+    output = io.StringIO()
+
+    refused = live_detached.start(tmp_path / "session", _settings(tmp_path), output, owned_request=request)
+    monkeypatch.setenv(OWNER_ENV, "caller-a")
+    started = live_detached.start(tmp_path / "session", _settings(tmp_path), io.StringIO(), owned_request=request)
+
+    assert refused == 4
+    assert json.loads(output.getvalue()) == {"ok": False, "reason": "invalid_owner"}
+    assert not (tmp_path / "session").exists()
+    assert started == 0
+    assert owned_start.call_count == 1
+    assert owned_start.call_args.kwargs["request"] is request
+
+
 def test_ordinary_start_refuses_an_owned_folder_without_removing_records(monkeypatch, tmp_path):
     folder = tmp_path / "session"
     reservations = tmp_path / "reservations"

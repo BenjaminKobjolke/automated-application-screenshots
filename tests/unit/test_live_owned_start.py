@@ -232,3 +232,32 @@ def test_owned_mode_is_selected_only_when_owner_environment_is_set(monkeypatch):
     assert live_owned_start.owner_from_environment() is None
     monkeypatch.setenv(OWNER_ENV, "caller-a")
     assert live_owned_start.owner_from_environment().value == "caller-a"
+
+
+def test_owned_start_retry_replays_existing_attempt_without_launching_again(monkeypatch, tmp_path):
+    from screenshot_tool.live_acquisition_types import OwnedStartRequest
+
+    folder = tmp_path / "session"
+    folder.mkdir()
+    store = ReservationStore(tmp_path / "reservations")
+    request = OwnedStartRequest("attempt-1", "app-generation-1", 1, "Pixel_9_Demos")
+    from screenshot_tool.live_acquisition_store import AcquisitionStore
+    from screenshot_tool.live_acquisition_types import AcquisitionBinding, AcquisitionState
+    acquisitions = AcquisitionStore.for_reservations(store)
+    binding = AcquisitionBinding.for_folder("caller-a", request, folder)
+    with acquisitions.fence(store, "caller-a", request.attempt_id) as attempt:
+        record = attempt.begin(binding, "upstream-generation-1")
+        attempt.record(AcquisitionState.ACQUIRED_UNRESOLVED)
+    spawn = MagicMock(spec=live_owned_start.spawn_server)
+    monkeypatch.setattr(live_owned_start, "spawn_server", spawn)
+    output = io.StringIO()
+
+    result = live_owned_start.start_owned(folder, _settings(tmp_path), "caller-a", output,
+                                          store=store, request=request)
+
+    reply = json.loads(output.getvalue())
+    assert result == 4
+    assert reply["ok"] is False
+    assert reply["acquisition"]["upstream_generation"] == record.upstream_generation
+    assert reply["acquisition"]["state"] == "acquired_unresolved"
+    spawn.assert_not_called()

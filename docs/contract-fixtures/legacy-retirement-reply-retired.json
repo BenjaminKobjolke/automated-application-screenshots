@@ -1,0 +1,28 @@
+{
+  "command": "uv run screenshot-tool --live-retire-legacy-owned D:/CodexTemp/tickets-watcher/temp/tickets-mobile-ui-driver --retirement-request legacy-retirement-request.json",
+  "exit_code": 0,
+  "reply": {
+    "ok": true,
+    "schema_version": 1,
+    "operation": "legacy_owned_retirement",
+    "action": "retired",
+    "reason": null,
+    "receipt": {
+      "schema_version": 1,
+      "request_digest": "5d41402abc4b2a76b9719d911017c592ae2fd4ac6c64ed4b96d1b3a8e9f0c2d1",
+      "evidence_digest": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "owner": "4ffc5552d0d74cc2a2114636ceab398d",
+      "app_generation": "8e7d6b2c1aa54b2b84563466e726baa1",
+      "slot": 1,
+      "folder": "D:/CodexTemp/tickets-watcher/temp/tickets-mobile-ui-driver",
+      "avd": "Pixel_9_Demos",
+      "authorization": "session-4170-Q5173",
+      "folder_device": 1234567890,
+      "folder_inode": 281474976710800,
+      "journal_sha256": "9b74c9897bac770ffc029102a200c5de2b8c4d6e0f1a3b5c7d9e1f3a5b7c9d1e",
+      "provider_metadata_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "contract": "legacy_owned_retirement",
+      "upstream_generation": null
+    }
+  }
+}
