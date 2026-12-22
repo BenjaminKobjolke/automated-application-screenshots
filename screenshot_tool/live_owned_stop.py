@@ -46,13 +46,27 @@ def stop_reservation_processes(reservation: AvdReservation) -> ShutdownFailure |
         ShutdownFailure.EMULATOR_SHUTDOWN_UNCONFIRMED,
     ):
         return serial_failure
-    process_failure = _stop_recorded_process(reservation.server, "server") or _stop_recorded_process(
+    process_failure = _stop_server_processes(reservation) or _stop_recorded_process(
         reservation.emulator, "emulator"
     )
     if process_failure is not None or reservation.serial is None:
         return process_failure
     # A recorded launcher can exit while its qemu child keeps the serial alive.
     return _stop_survivors_and_confirm(reservation.emulator, reservation.serial, reservation.avd)
+
+
+def _stop_server_processes(reservation: AvdReservation) -> ShutdownFailure | None:
+    """Stop each distinct server and launcher identity once, preserving unreadable evidence."""
+    stopped_pids: set[int] = set()
+    for identity in (reservation.server, reservation.launcher):
+        if identity is None or identity.pid in stopped_pids:
+            continue
+        stopped_pids.add(identity.pid)
+        # Both share the "server" label: it selects the existing ShutdownFailure vocabulary.
+        failure = _stop_recorded_process(identity, "server")
+        if failure is not None:
+            return failure
+    return None
 
 
 def _stop_survivors_and_confirm(

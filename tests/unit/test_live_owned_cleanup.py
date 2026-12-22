@@ -8,13 +8,8 @@ import pytest
 from live_owned_fakes import claim_owned
 
 from screenshot_tool.live_control import SessionFile
-from screenshot_tool.live_ownership import OWNER_RECORD_NAME, OwnedSession
-from screenshot_tool.live_reservations import ReservationStore
-from screenshot_tool.process_tree import (
-    ProcessIdentity,
-    ProcessObservation,
-    ProcessObservationKind,
-)
+from screenshot_tool.live_ownership import OWNER_RECORD_NAME
+from screenshot_tool.live_reservations import ReservationState, ReservationStore
 
 
 def test_absent_or_invalid_owner_and_ordinary_folder_are_noops(
@@ -82,8 +77,6 @@ def test_legacy_cleanup_refuses_error_reservation_without_mutating_owner_evidenc
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from screenshot_tool import live_owned_cleanup, live_owned_stop
-    from screenshot_tool.live_reservations import ReservationState
-
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
     claim_owned(folder, store)
@@ -158,60 +151,22 @@ def test_cleanup_can_select_only_the_expected_generation(tmp_path: Path) -> None
     assert store.held_avd("Pixel_9_Isolated") is not None
 
 
-def test_owned_cleanup_stops_session_and_releases_only_after_cleanup(
+def test_unconfirmed_reservation_release_stays_an_explicit_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from screenshot_tool import live_owned_cleanup
 
     folder = tmp_path / "session"
     store = ReservationStore(tmp_path / "reservations")
-    identity = ProcessIdentity(123, 10.0, "owned-process")
-    claim_owned(folder, store, server=identity, emulator=ProcessIdentity(456, 11.0, "emulator"), serial="emulator-5554")
-    SessionFile(1234, "secret", 123, 5.0).write(folder)
-    calls: list[object] = []
-    monkeypatch.setattr(
-        live_owned_cleanup,
-        "observe_process",
-        lambda _identity: ProcessObservation(ProcessObservationKind.MATCHING, object()),
-    )
-    monkeypatch.setattr(
-        live_owned_cleanup,
-        "stop_reservation_processes",
-        lambda _reservation: calls.append(("stop-resources",)) or None,
-    )
-    monkeypatch.setattr(live_owned_cleanup, "send_line", lambda *args, **_kwargs: calls.append(("stop", args[0])))
+    claim_owned(folder, store)
+    monkeypatch.setattr(store, "release", lambda *_args: False)
 
     result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
 
-    assert result.ok is True
-    assert result.action == "stopped"
-    assert ("stop", folder) in calls
-    assert ("stop-resources",) in calls
-    assert store.held_avd("Pixel_9_Demos") is None
-    assert OwnedSession.read_owner_record(folder) is None
-    assert SessionFile.read(folder) is None
-
-
-def test_owned_cleanup_does_not_dispatch_or_remove_stale_session_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from screenshot_tool import live_owned_cleanup
-
-    folder = tmp_path / "session"
-    store = ReservationStore(tmp_path / "reservations")
-    server = ProcessIdentity(123, 10.0, "owned-process")
-    claim_owned(folder, store, server=server)
-    stale_session = SessionFile(1234, "stale-token", 999, 5.0)
-    stale_session.write(folder)
-    dispatches: list[Path] = []
-    monkeypatch.setattr(live_owned_cleanup, "send_line", lambda path, *_a, **_kw: dispatches.append(path))
-    monkeypatch.setattr(live_owned_cleanup, "stop_reservation_processes", lambda _reservation: None)
-
-    result = live_owned_cleanup.cleanup_owned(folder, "owner-a", store=store)
-
-    assert result.ok
-    assert dispatches == []
-    assert SessionFile.read(folder) == stale_session
+    assert (result.action, result.reason) == ("failed", "reservation_release_unconfirmed")
+    held = store.held_avd("Pixel_9_Demos")
+    assert held is not None
+    assert held.state is ReservationState.ERROR
 
 
 def test_repeated_owned_cleanup_is_an_idempotent_noop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -20,7 +20,7 @@ from acquisition_release_helpers import (
 from live_owned_fakes import claim_owned
 
 from screenshot_tool import live_acquisition_release
-from screenshot_tool.live_acquisition_store import AcquisitionConflict
+from screenshot_tool.live_acquisition_store import AcquisitionConflict, AcquisitionStore
 from screenshot_tool.live_acquisition_types import (
     AcquisitionState,
     CleanupScope,
@@ -156,6 +156,11 @@ def test_cleanup_interrupted_after_release_is_reconciled_by_the_retry(
     assert (retry.ok, retry.action) == (True, "stopped")
     assert stored(store, folder).state is AcquisitionState.UPSTREAM_RELEASED
 
+    # Once the receipt is persisted, a further retry changes nothing and proves nothing new.
+    repeated = cleanup_owned(folder, OWNER, store=reservations, expected_generation=GENERATION)
+    assert (repeated.action, repeated.reason) == ("noop", "not_owned")
+    assert stored(store, folder).state is AcquisitionState.UPSTREAM_RELEASED
+
 
 def test_cleanup_retry_never_confirms_while_the_generation_is_still_reserved(tmp_path: Path) -> None:
     folder = tmp_path / "session"
@@ -171,3 +176,68 @@ def test_cleanup_retry_never_confirms_while_the_generation_is_still_reserved(tmp
     assert result.action == "noop"
     assert stored(store, folder).state is AcquisitionState.SHUTDOWN_PROVEN
     assert json.loads(reservations.reservation_path(AVD).read_text(encoding="utf-8"))["generation"] == GENERATION
+
+
+def test_cleanup_retry_does_not_confirm_while_session_metadata_remains(tmp_path: Path) -> None:
+    folder = tmp_path / "session"
+    folder.mkdir()
+    reservations = ReservationStore(tmp_path / "reservations")
+    store = acquired(reservations, folder)
+    with store.fence(reservations, OWNER, "attempt-1") as attempt:
+        attempt.prove_shutdown(GENERATION, CleanupScope.UPSTREAM)
+    (folder / "live-session.json").write_text("{}", encoding="utf-8")
+
+    assert live_acquisition_release.finish_proven_release(
+        live_acquisition_release.ReleaseTarget(reservations, OWNER, GENERATION)
+    ) is False
+    assert stored(store, folder).state is AcquisitionState.SHUTDOWN_PROVEN
+
+    (folder / "live-session.json").unlink()
+    assert live_acquisition_release.finish_proven_release(
+        live_acquisition_release.ReleaseTarget(reservations, OWNER, GENERATION)
+    ) is True
+
+
+def proven(tmp_path: Path) -> tuple[Path, ReservationStore, live_acquisition_release.ReleaseTarget]:
+    folder = tmp_path / "session"
+    folder.mkdir()
+    reservations = ReservationStore(tmp_path / "reservations")
+    store = acquired(reservations, folder)
+    with store.fence(reservations, OWNER, "attempt-1") as attempt:
+        attempt.prove_shutdown(GENERATION, CleanupScope.UPSTREAM)
+    return folder, reservations, live_acquisition_release.ReleaseTarget(reservations, OWNER, GENERATION)
+
+
+def test_cleanup_retry_does_not_confirm_while_an_owner_marker_remains(tmp_path: Path) -> None:
+    folder, reservations, target = proven(tmp_path)
+    claim_owned(folder, ReservationStore(tmp_path / "other-reservations"), generation="generation-b")
+
+    assert live_acquisition_release.finish_proven_release(target) is False
+    result = cleanup_owned(folder, OWNER, store=reservations, expected_generation=GENERATION)
+
+    assert (result.action, result.reason) == ("noop", "not_owned")
+    assert stored(AcquisitionStore.for_reservations(reservations), folder).state is AcquisitionState.SHUTDOWN_PROVEN
+
+
+def test_cleanup_retry_does_not_confirm_for_a_replaced_folder(tmp_path: Path) -> None:
+    folder, _reservations, target = proven(tmp_path)
+    folder.rename(tmp_path / "moved-away")
+    folder.mkdir()
+
+    assert live_acquisition_release.finish_proven_release(target) is False
+
+
+def test_fresh_confirmation_is_denied_while_metadata_remains_but_a_confirmed_receipt_replays(
+    tmp_path: Path,
+) -> None:
+    folder, reservations, target = proven(tmp_path)
+    session_path = folder / "live-session.json"
+    session_path.write_text("{}", encoding="utf-8")
+
+    assert live_acquisition_release.record_release(target, CleanupScope.UPSTREAM, released=True) is False
+    assert stored(AcquisitionStore.for_reservations(reservations), folder).state is AcquisitionState.SHUTDOWN_PROVEN
+
+    session_path.unlink()
+    assert live_acquisition_release.record_release(target, CleanupScope.UPSTREAM, released=True) is True
+    session_path.write_text("{}", encoding="utf-8")  # a later ordinary session never revokes the receipt
+    assert live_acquisition_release.record_release(target, CleanupScope.UPSTREAM, released=True) is True

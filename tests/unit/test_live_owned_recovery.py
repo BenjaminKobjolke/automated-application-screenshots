@@ -217,3 +217,39 @@ def test_retry_finishes_receipted_release_after_owner_marker_was_removed(
     assert retry.exit_code == 0
     assert retry.reply.reason.value == "owned_resources_cleaned"
     assert store.held_avd("Pixel_9_Demos") is None
+
+
+def test_recovery_keeps_owner_marker_and_reservation_when_the_session_is_unattributable(tmp_path: Path):
+    folder = tmp_path / "session"
+    store = ReservationStore(tmp_path / "reservations")
+    claim_owned(folder, store, server=ProcessIdentity(123, 5.0, "owned-server"))
+    assert store.update("Pixel_9_Demos", "generation-a", state=ReservationState.ERROR, ready=False)
+    foreign = SessionFile(1234, "foreign-token", 999, 5.0)
+    foreign.write(folder)
+    request = owned_request(package="com.example.validation")
+
+    def recover():
+        return recover_owned(
+            folder, "generation-a", request, "owner-a", store=store,
+            device_factory=FakeDevice, restore_factory=FakeRestore, stopper=lambda _reservation: None,
+        )
+
+    failed = recover()
+
+    assert failed.exit_code == 1
+    assert failed.reply.reason.value == "shutdown_unconfirmed"
+    assert failed.reply.released is False
+    assert SessionFile.read(folder) == foreign
+    assert (folder / "live-owner.json").exists()
+    assert store.held_avd("Pixel_9_Demos") is not None
+
+    assert recover().reply.released is False  # the same bound request stays refused, not blessed
+    assert SessionFile.read(folder) == foreign
+
+    SessionFile.remove(folder)  # stands in for separately authorized removal of the foreign file
+    retry = recover()
+
+    assert retry.exit_code == 0
+    assert retry.reply.released is True
+    assert store.held_avd("Pixel_9_Demos") is None
+    assert not (folder / "live-owner.json").exists()

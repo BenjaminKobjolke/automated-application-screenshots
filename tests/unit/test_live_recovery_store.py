@@ -228,3 +228,23 @@ def test_matching_receipt_does_not_authorize_a_changed_request(tmp_path: Path) -
 
     assert changed.status is RecoveryReadStatus.MISMATCH
     assert changed.record.completion_receipt
+
+
+def test_server_launcher_survives_retries_and_old_records_read_without_it(tmp_path: Path) -> None:
+    folder = tmp_path / "session"
+    folder.mkdir()
+    binding = recovery_binding(folder)
+    store = RecoveryStore(folder)
+    progress = store.begin(binding).record.progress
+    legacy_keys = set(json.loads((folder / "live-recovery.json").read_text(encoding="utf-8")))
+    server = ProcessIdentity(200, 2.0, "screenshot_tool.live_detached")
+    launcher = ProcessIdentity(100, 1.0, "screenshot_tool.live_detached")
+
+    assert store.read().record.server_launcher is None
+    assert "server_launcher" not in legacy_keys  # a record without launcher evidence keeps the old shape
+    saved = store.save_progress(binding, progress, server=server, server_launcher=launcher)
+    assert saved.status is RecoveryReadStatus.MATCH
+    assert store.save_progress(binding, progress).record.server_launcher == launcher
+
+    record = store.read().record
+    assert (record.server, record.server_launcher) == (server, launcher)

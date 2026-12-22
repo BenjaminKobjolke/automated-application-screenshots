@@ -19,6 +19,14 @@ from screenshot_tool.process_tree import ProcessIdentity
 
 def record_to_data(record: RecoveryRecord) -> dict[str, Any]:
     """Return only the recovery request, progress, owned identities and receipt."""
+    data = _record_to_data(record)
+    # Written only when known, so records without launcher evidence keep the earlier exact shape.
+    if record.server_launcher is not None:
+        data[_LAUNCHER_FIELD] = _identity_to_data(record.server_launcher)
+    return data
+
+
+def _record_to_data(record: RecoveryRecord) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "owner": record.owner,
@@ -45,12 +53,13 @@ _RECORD_FIELDS = frozenset({
 })
 _LEGACY_RECORD_FIELDS = _RECORD_FIELDS
 _RECORD_FIELDS = _RECORD_FIELDS | {"restoration_flushed", "shutdown_failure"}
+_LAUNCHER_FIELD = "server_launcher"
 
 
 def _has_record_schema(data: dict[str, object]) -> bool:
     """Exactly the version-1 sidecar keys, nothing missing and nothing unknown."""
     return (
-        set(data) in (_LEGACY_RECORD_FIELDS, _RECORD_FIELDS)
+        set(data) - {_LAUNCHER_FIELD} in (_LEGACY_RECORD_FIELDS, _RECORD_FIELDS)
         and data["schema_version"] == 1
     )
 
@@ -100,6 +109,7 @@ def record_from_data(data: object) -> RecoveryRecord:
         completion_receipt=data["completion_receipt"],
         restoration_flushed=restoration_flushed,
         shutdown_failure=parsed_failure,
+        server_launcher=_identity_from_data(data.get(_LAUNCHER_FIELD)),
     )
     if not _progress_matches_request(record):
         raise ValueError("invalid recovery progress")

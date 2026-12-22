@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from android_fake_helpers import install_fake_android
-from live_detached_helpers import ROOT, write_config
+from live_detached_helpers import ROOT, wait_for_process_exit, write_config
 
 
 def _owned_start(config, folder, owner):
@@ -45,6 +45,10 @@ def test_owned_start_send_status_and_stop_owned_are_scoped(tmp_path, monkeypatch
     assert payload["owner"] == owner
     assert payload["generation"]
     try:
+        reservation_file = next((tmp_path / "reservations").glob("avd-*.json"))
+        reservation = json.loads(reservation_file.read_text(encoding="utf-8"))
+        session_file = json.loads((folder / "live-session.json").read_text(encoding="utf-8"))
+        assert reservation["server"]["pid"] == session_file["pid"]
         wrong_owner = environment | {"TICKETS_SHARED_DRIVER_OWNER": "other-owner"}
         denied = subprocess.run(
             [sys.executable, "-m", "screenshot_tool.main", "--live-send", str(folder), '{"command":"read_text"}'],
@@ -81,6 +85,7 @@ def test_owned_start_send_status_and_stop_owned_are_scoped(tmp_path, monkeypatch
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert json.loads(stopped.stdout)["action"] == "stopped"
         assert json.loads(stopped.stdout)["reason"] == "owned_resources_cleaned"
+        assert not (folder / "live-session.json").exists()
         assert not list((tmp_path / "reservations").glob("avd-*.json"))
         repeated = subprocess.run(
             [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder)],
@@ -114,6 +119,88 @@ def test_concurrent_owned_starts_refuse_shared_avd_without_disturbing_winner(tmp
         cwd=ROOT, env=environment, capture_output=True, text=True, timeout=30,
     )
     assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+
+
+def test_two_owned_sessions_stop_independently_in_reverse_order(tmp_path, monkeypatch):
+    state = install_fake_android(tmp_path, monkeypatch)
+    monkeypatch.setenv("FLUTTER_FAKE_CONTROL", str(tmp_path / "control"))
+    reservations = tmp_path / "reservations"
+    monkeypatch.setenv("SCREENSHOT_TOOL_RESERVATION_DIR", str(reservations))
+    private_temp = tmp_path / "private-temp"
+    private_temp.mkdir()
+    monkeypatch.setenv("TEMP", str(private_temp))
+    monkeypatch.setenv("TMP", str(private_temp))
+    owner = "two-session-owner"
+    environment = os.environ.copy() | {"TICKETS_SHARED_DRIVER_OWNER": owner}
+    sessions = []
+
+    try:
+        for index, avd in enumerate(("Fake_AVD_First", "Fake_AVD_Second")):
+            config_root = tmp_path / f"config-{index}"
+            config_root.mkdir()
+            config = write_config(config_root, avd=avd)
+            folder = tmp_path / f"session-{index}"
+            started = subprocess.run(
+                [sys.executable, "-m", "screenshot_tool.main", "--config", str(config), "--live-start", str(folder)],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=45,
+            )
+            assert started.returncode == 0, started.stdout + started.stderr
+            reply = json.loads(started.stdout)
+            assert reply["owner"] == owner
+            assert reply["generation"]
+            sessions.append((folder, reply["generation"], avd))
+
+        for folder, _generation, avd in sessions:
+            status = subprocess.run(
+                [sys.executable, "-m", "screenshot_tool.main", "--live-status", str(folder)],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=20,
+            )
+            assert status.returncode == 0, status.stdout + status.stderr
+            assert json.loads(status.stdout)["session"]["kind"] == "owned"
+            claim = next(
+                json.loads(path.read_text(encoding="utf-8"))
+                for path in reservations.glob("avd-*.json")
+                if json.loads(path.read_text(encoding="utf-8"))["avd"] == avd
+            )
+            assert claim["generation"] == next(item[1] for item in sessions if item[2] == avd)
+
+        for folder, generation, avd in reversed(sessions):
+            claim_path = next(
+                path for path in reservations.glob("avd-*.json")
+                if json.loads(path.read_text(encoding="utf-8"))["avd"] == avd
+            )
+            server_pid = json.loads(claim_path.read_text(encoding="utf-8"))["server"]["pid"]
+            stopped = subprocess.run(
+                [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder),
+                 "--expected-generation", generation],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=30,
+            )
+            assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+            result = json.loads(stopped.stdout)
+            assert (result["action"], result["reason"]) == ("stopped", "owned_resources_cleaned")
+            assert wait_for_process_exit(server_pid)
+            assert not (folder / "live-session.json").exists()
+            status = subprocess.run(
+                [sys.executable, "-m", "screenshot_tool.main", "--live-status", str(folder)],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=20,
+            )
+            assert status.returncode == 0, status.stdout + status.stderr
+            assert json.loads(status.stdout)["session"]["kind"] == "absent"
+            remaining = [json.loads(path.read_text(encoding="utf-8")) for path in reservations.glob("avd-*.json")]
+            assert all(claim["avd"] != avd for claim in remaining)
+            if folder == sessions[1][0]:
+                assert (sessions[0][0] / "live-session.json").exists()
+                assert any(claim["avd"] == sessions[0][2] for claim in remaining)
+    finally:
+        for folder, generation, _avd in reversed(sessions):
+            subprocess.run(
+                [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder),
+                 "--expected-generation", generation],
+                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=30,
+            )
+
+    assert not list(reservations.glob("avd-*.json"))
+    assert not list((state / "running").glob("*"))
 
 
 def test_stop_owned_cleans_up_after_parent_dies_before_start_reply(tmp_path, monkeypatch):

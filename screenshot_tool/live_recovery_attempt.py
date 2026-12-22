@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from screenshot_tool.android_sdk import find_sdk_program
 from screenshot_tool.emulator_launch_environment import build_emulator_environment
-from screenshot_tool.live_owned_stop import _stop_recorded_process
+from screenshot_tool.live_owned_stop import _stop_server_processes
 from screenshot_tool.live_recovery_device import RecoveredDevice, RecoveryDevice
 from screenshot_tool.live_recovery_outcome import (
     RecoveryResult,
@@ -127,7 +127,7 @@ def _device_access(
         return saved.status is RecoveryReadStatus.MATCH
 
     def fence_server() -> None:
-        failure = _stop_recorded_process(current.server, "server")
+        failure = _stop_server_processes(current)
         if failure:
             raise LiveError("owned recovery process identity is unreadable")
 

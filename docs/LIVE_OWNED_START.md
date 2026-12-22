@@ -91,6 +91,27 @@ its absence is never proof of cleanup. Unknown or generic no-op results do not d
 
 ## Guarded legacy retirement
 
+For a session that does not need app or device restoration, use the public owned-stop command
+with the same owner and the exact upstream generation returned by start:
+
+```powershell
+$env:TICKETS_SHARED_DRIVER_OWNER = "tickets-app"
+uv run screenshot-tool --live-stop-owned path/to/session --expected-generation <upstream-generation>
+```
+
+This command returns the legacy stop-owned reply (`schema_version`, `ok`, `action`, `reason`);
+it does not return the acquisition envelope's `released` or `restoration_complete` fields. A
+successful `stopped/owned_resources_cleaned` reply is based on the provider confirming shutdown
+of the recorded server and launcher identities, removal of unchanged session and owner metadata
+attributable to that server, and release of the matching reservation. A refusal or failure is
+unresolved; retain the adapter journal. Do not treat exit code zero or reservation absence alone
+as proof, because neither establishes that session metadata belonged to the stopped server or
+that a replacement session was preserved.
+
+If the session has an error reservation or app/device restoration obligations, use the recovery
+command above instead. It binds the complete immutable restoration request and reports `released`
+separately from `restoration_complete`.
+
 This operation is restricted to the human-authorized tuple from Tickets App #21172, session
 4170, question Q5173, decision `Authorize guarded recovery`: slot 1, App owner
 `4ffc5552d0d74cc2a2114636ceab398d`, App generation
@@ -147,6 +168,12 @@ Records are durable and unresolved evidence does not expire automatically.
 The provider serializes lifecycle operations, checks folder identity and source snapshots again
 before committing proof, and fails closed on uncertain inventories or replacement state. The
 adapter must retain its journal on every failure, refusal, unknown result or incomplete receipt.
+
+Owned cleanup removes metadata only when the current session snapshot is attributable to the
+recorded server and remains unchanged through removal. Missing metadata is distinct from
+unreadable, malformed, or replaced metadata. Uncertain metadata keeps the owner marker and
+reservation available for a supported retry or recovery. A process exit, a missing reservation,
+or a successful generic stop response on its own does not prove that release completed.
 
 No command in this contract should be run against the real legacy folder as part of provider
 contract verification. Tickets App #21172 owns integration and the authorized real retirement.

@@ -10,6 +10,16 @@ examples of a complete restoration request and its completed reply are
 
 This operation is for a trusted adapter that already owns the session. It does not discover or grant ownership, infer authority from a status response, or take over another caller's session.
 
+For ordinary owned cleanup when no restoration is required, `--live-stop-owned` accepts the
+original owner and exact upstream generation without `--restore-request`. Its compatibility
+reply has the four fields `schema_version`, `ok`, `action` and `reason`; it does not carry the
+recovery reply's `released` and `restoration_complete` flags. A `stopped/owned_resources_cleaned`
+result is emitted only after recorded server and launcher shutdown, attributable unchanged
+session and owner metadata removal, and matching reservation release are confirmed. If any
+identity or metadata evidence is uncertain, cleanup fails and preserves ownership evidence.
+Exit code zero or reservation absence without that evidence is not release proof. Keep the
+adapter journal on every refusal or failure and retry only with the same owner and generation.
+
 ## Discover support
 
 Before relying on recovery, call the read-only status command and check the returned capabilities and schema version:
@@ -53,6 +63,19 @@ uv run screenshot-tool --live-recover-owned path/to/session --expected-generatio
 The owner is the original non-secret caller id authorized to operate the session. Use the same value as for owned startup; it must contain 1–128 ASCII letters, digits, `.`, `_` or `-`. The expected generation is the upstream generation returned by this tool when the adapter started the session. It is required and is never read from status or inferred from the folder. The adapter's own app generation is a separate value and must not be passed in its place.
 
 The caller supplies the original reservation folder and the exact expected upstream generation. The request names the same AVD as that reservation. Missing, unreadable, mismatched, or replaced ownership evidence is not permission to clean up another generation. Ordinary sessions remain outside this recovery operation.
+
+### Historical ownerless session records
+
+Ordinary `--live-stop-owned` cannot verify the historical #21179 session records. Their owner
+markers are absent, the reservation is no longer present, and the retained session metadata
+reports an ordinary session rather than a live owner binding. The old attempt's journaled
+generation does not recreate the missing provider-side proof of which server process published
+that metadata. Do not retry with another owner, infer ownership from a zero exit or absent
+reservation, or remove the files manually. Keep those records untouched unless a separate,
+explicitly authorized recovery path can bind the original durable request, exact folder and
+provider evidence and prove resource shutdown. If those bindings are unavailable, the missing
+evidence must be resolved through separately authorized recovery; this command cannot adopt the
+records.
 
 For callers that need to keep the existing stop entry point, provide the complete request on its first recovery call:
 

@@ -30,6 +30,7 @@ from .live_detached_support import (
 )
 from .live_owned_access import owned_access
 from .live_owned_cleanup import cleanup_owned
+from .live_owned_server import register_server
 from .live_owned_start import owner_from_environment, spawn_server
 from .live_ownership import (
     REASON_INVALID_OWNER,
@@ -143,6 +144,7 @@ def serve(
     """Run the background live session and its authenticated control server."""
     directory = Path(folder)
     claim = None
+    owner_record = None
     if generation is not None:
         owner_record = OwnedSession.read_owner_record(directory)
         if owner_record is None or owner_record.generation != generation:
@@ -154,7 +156,11 @@ def serve(
     token = secrets.token_urlsafe(32)
     timeout = start_reply_timeout(settings)
     shot_timeout = shot_reply_timeout(settings)
-    SessionFile(server.port, token, os.getpid(), timeout, shot_timeout).write(directory)
+    published_session = SessionFile(server.port, token, os.getpid(), timeout, shot_timeout)
+    if claim is not None and owner_record is not None:
+        register_server(owner_record, claim.store, lambda: published_session.write(directory))
+    else:
+        published_session.write(directory)
     session = (
         LiveSession(settings, log_dir=directory, claim=claim)
         if claim is not None
@@ -165,7 +171,7 @@ def serve(
         server.serve(cli, token)
     finally:
         cli.stop()
-        SessionFile.remove(directory)
+        SessionFile.remove_if_matches(directory, published_session)
         server.close()
     return 0
 

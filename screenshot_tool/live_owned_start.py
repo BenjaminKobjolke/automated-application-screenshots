@@ -2,36 +2,39 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import subprocess
 import sys
-import time
 from contextlib import suppress
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import TextIO
 
 from screenshot_tool.live_acquisition_types import OwnedStartRequest
 from screenshot_tool.live_config import LiveSettings, LiveTarget
-from screenshot_tool.live_control import SessionFile, SessionGone, send_line
-from screenshot_tool.live_owned_cleanup import OwnedCleanupResult, cleanup_owned
+from screenshot_tool.live_control import SessionGone, send_line, session_bound_to
+from screenshot_tool.live_owned_cleanup import cleanup_owned
+from screenshot_tool.live_owned_cleanup_result import OwnedCleanupResult
+from screenshot_tool.live_owned_server import SERVER_MODULE as _SERVER_MODULE
+from screenshot_tool.live_owned_start_reply import write_failure, write_refusal, write_response
 from screenshot_tool.live_ownership import (
     REASON_AVD_REQUIRED,
     REASON_FOLDER_IN_USE,
     REASON_INVALID_OWNER,
-    REASON_OCCUPIED,
     REASON_RESERVED,
     LiveOwner,
     OwnedSession,
 )
 from screenshot_tool.live_reservations import ReservationState, ReservationStore
+from screenshot_tool.live_server_launch import (
+    await_session_file,
+    send_settings,
+    spawn_server,
+    terminate_child,
+)
 from screenshot_tool.process_tree import ProcessIdentity
 
-_SERVER_MODULE = "screenshot_tool.live_detached"
 _SESSION_FILE_NAME = "live-session.json"
 _RECOVERY_FILE_NAME = "live-recovery.json"
-_SESSION_FILE_TIMEOUT = 10.0
-_POLL_SECONDS = 0.05
 
 
 def owner_from_environment() -> LiveOwner | None:
@@ -52,7 +55,7 @@ def start_owned(
     try:
         caller = LiveOwner.parse(owner.value if isinstance(owner, LiveOwner) else owner)
     except (TypeError, ValueError):
-        return _refusal(REASON_INVALID_OWNER, output)
+        return write_refusal(REASON_INVALID_OWNER, output)
     if request is not None:
         from screenshot_tool.live_owned_start_receipt import OwnedStartContext, start_with_receipt
 
@@ -61,17 +64,17 @@ def start_owned(
         return start_with_receipt(context, output)
     avd = settings.avd
     if settings.target is not LiveTarget.ANDROID_EMULATOR or not avd:
-        return _refusal(REASON_AVD_REQUIRED, output)
+        return write_refusal(REASON_AVD_REQUIRED, output)
 
     directory = Path(folder).expanduser().resolve()
     if folder_in_use(directory):
-        return _refusal(REASON_FOLDER_IN_USE, output)
+        return write_refusal(REASON_FOLDER_IN_USE, output)
 
     reservations = store or ReservationStore()
     generation = secrets.token_hex(24)
     reservation = reservations.acquire(avd, caller.value, generation, directory)
     if reservation is None:
-        return _refusal(REASON_RESERVED, output)
+        return write_refusal(REASON_RESERVED, output)
 
     owned = OwnedSession(caller.value, generation, avd, directory)
     refused = _claim_folder(owned, reservations, output)
@@ -105,23 +108,27 @@ def launch_claimed(
         with log_path.open("ab") as log:
             process = spawn_server(command, Path.cwd(), log)
             identity = ProcessIdentity.capture(process.pid, _SERVER_MODULE)
-            if not reservations.update(avd, generation, server=identity):
+            if not reservations.update(avd, generation, launcher=identity):
                 raise SessionGone("generation fenced after server launch")
-            _send_settings(process, settings)
+            send_settings(process, settings)
 
         session = await_session_file(directory, process)
+        registered = reservations.held_avd(avd)
+        if registered is None or not session_bound_to(session, registered.server):
+            raise SessionGone("published session does not match the registered server")
         response = send_line(
             directory,
             '{"command":"start"}',
             timeout=session.reply_timeout,
+            expected_session=session,
         )
         if response.get("ok") is True:
             return _write_ready(reservations, owned, response, output)
         cleanup = _cleanup_after_failure(directory, caller, reservations, process, generation)
-        return _write_failure(response, cleanup, output)
+        return write_failure(response, cleanup, output)
     except Exception as error:
         if process is not None and identity is None:
-            _terminate_child(process)
+            terminate_child(process)
         cleanup = _cleanup_after_failure(directory, caller, reservations, process, generation)
         return write_response(
             {
@@ -139,42 +146,6 @@ def folder_in_use(directory: Path) -> bool:
         (directory / name).exists()
         for name in ("live-owner.json", _SESSION_FILE_NAME, _RECOVERY_FILE_NAME)
     )
-
-
-def _settings_data(settings: LiveSettings) -> dict[str, object]:
-    from screenshot_tool.live_settings_data import settings_to_data
-
-    return settings_to_data(settings)
-
-
-def spawn_server(
-    command: list[str], working_directory: Path, log: BinaryIO
-) -> subprocess.Popen[bytes]:
-    """Spawn a detached live server, shared by ordinary and owned starts."""
-    options: dict[str, object] = {
-        "args": command,
-        "cwd": working_directory,
-        "stdin": subprocess.PIPE,
-        "stdout": log,
-        "stderr": subprocess.STDOUT,
-        "close_fds": True,
-    }
-    if sys.platform == "win32":
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-        try:
-            return subprocess.Popen(**options, creationflags=flags)
-        except OSError:
-            return subprocess.Popen(**options, creationflags=subprocess.CREATE_NO_WINDOW)
-    return subprocess.Popen(**options, start_new_session=True)
-
-
-def _send_settings(process: subprocess.Popen[bytes], settings: LiveSettings) -> None:
-    """Hand the server its settings over stdin, then close the pipe."""
-    if process.stdin is None:
-        raise OSError("detached server settings pipe was not created")
-    settings_line = json.dumps(_settings_data(settings), separators=(",", ":"))
-    process.stdin.write(settings_line.encode("utf-8") + b"\n")
-    process.stdin.close()
 
 
 def _write_ready(
@@ -200,34 +171,10 @@ def _claim_folder(
         if owned.create_owner_record():
             return None
         reservations.release(owned.avd, owned.generation)
-        return _refusal(REASON_FOLDER_IN_USE, output)
+        return write_refusal(REASON_FOLDER_IN_USE, output)
     except OSError as error:
         reservations.release(owned.avd, owned.generation)
         return write_response({"ok": False, "error": str(error)}, output, 1)
-
-
-def _write_failure(
-    response: dict[str, object], cleanup: OwnedCleanupResult, output: TextIO | None
-) -> int:
-    """Reply with a failed start, marking a clean refusal of a foreign emulator as occupied."""
-    failure = _failure_response(response, cleanup)
-    if cleanup.ok and _is_occupied_error(response.get("error")):
-        failure["reason"] = REASON_OCCUPIED
-        return write_response(failure, output, 4)
-    return write_response(failure, output, 1)
-
-
-def await_session_file(directory: Path, process: subprocess.Popen[bytes]) -> SessionFile:
-    """Wait for a spawned server to write its session file, failing if it exits first."""
-    deadline = time.monotonic() + _SESSION_FILE_TIMEOUT
-    while time.monotonic() < deadline:
-        session = SessionFile.read(directory)
-        if session is not None:
-            return session
-        if process.poll() is not None:
-            raise SessionGone("live session server exited before becoming ready")
-        time.sleep(_POLL_SECONDS)
-    raise SessionGone("timed out waiting for the live session server to become ready")
 
 
 def _cleanup_after_failure(
@@ -247,48 +194,3 @@ def _cleanup_after_failure(
         with suppress(OSError, subprocess.SubprocessError):
             process.poll()
     return cleanup
-
-
-def _terminate_child(process: subprocess.Popen[bytes]) -> None:
-    """Use the still-held child handle when identity persistence itself failed."""
-    if process.poll() is None:
-        with suppress(OSError, subprocess.SubprocessError):
-            process.kill()
-            process.wait(timeout=5)
-
-
-def _failure_response(
-    response: dict[str, object], cleanup: OwnedCleanupResult
-) -> dict[str, object]:
-    error = response.get("error")
-    return {
-        "ok": False,
-        "error": error if isinstance(error, str) else "owned start failed",
-        "cleanup": cleanup.to_data(),
-    }
-
-
-def _is_occupied_error(error: object) -> bool:
-    """Return true for a daemon error text that reports a foreign or unusable emulator."""
-    return isinstance(error, str) and any(
-        marker in error
-        for marker in (
-            "occupied by an unowned emulator",
-            "unreadable AVD name",
-            "is not online",
-        )
-    )
-
-
-def _refusal(reason: str, output: TextIO | None) -> int:
-    return write_response({"ok": False, "reason": reason}, output, 4)
-
-
-def write_response(
-    response: dict[str, object], output: TextIO | None, exit_code: int
-) -> int:
-    """Write one compact JSON reply line and return the exit code."""
-    stream = output if output is not None else sys.stdout
-    stream.write(json.dumps(response, separators=(",", ":")) + "\n")
-    stream.flush()
-    return exit_code

@@ -66,6 +66,7 @@ class RecoveryStore:
         progress: RestorationProgress,
         *,
         server: ProcessIdentity | None = None,
+        server_launcher: ProcessIdentity | None = None,
         emulator: ProcessIdentity | None = None,
         recovery_emulator: ProcessIdentity | None = None,
         serial: str | None = None,
@@ -115,6 +116,7 @@ class RecoveryStore:
                 completion_receipt=current.record.completion_receipt,
                 restoration_flushed=flushed,
                 shutdown_failure=(shutdown_failure if shutdown_failure is not None else current.record.shutdown_failure),
+                server_launcher=server_launcher if server_launcher is not None else current.record.server_launcher,
             )
             self._write_atomic(record)
             return RecoveryRead(RecoveryReadStatus.MATCH, record)
@@ -149,6 +151,7 @@ class RecoveryStore:
                 completion_receipt=True,
                 restoration_flushed=current.record.restoration_flushed,
                 shutdown_failure=current.record.shutdown_failure,
+                server_launcher=current.record.server_launcher,
             )
             self._write_atomic(record)
             return RecoveryRead(RecoveryReadStatus.MATCH, record)

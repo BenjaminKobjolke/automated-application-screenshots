@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 from pathlib import Path
@@ -12,6 +13,65 @@ import pytest
 
 from screenshot_tool.live_cli import LiveReply
 from screenshot_tool.live_control import ControlServer, SessionFile, SessionGone, send_line
+
+
+def test_session_removal_preserves_a_replaced_snapshot(tmp_path: Path) -> None:
+    original = SessionFile(1234, "old-token", 123, 5.0)
+    replacement = SessionFile(1235, "new-token", 456, 5.0)
+    original.write(tmp_path)
+    replacement.write(tmp_path)
+
+    assert SessionFile.remove_if_matches(tmp_path, original) is False
+    assert SessionFile.read(tmp_path) == replacement
+
+
+def test_session_removal_preserves_a_session_published_after_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = SessionFile(1234, "old-token", 123, 5.0)
+    replacement = SessionFile(1235, "new-token", 456, 5.0)
+    original.write(tmp_path)
+
+    def read_then_replace(_folder: str | Path) -> SessionFile:
+        replacement.write(tmp_path)
+        return original
+
+    with monkeypatch.context() as patched:
+        patched.setattr(SessionFile, "read", staticmethod(read_then_replace))
+        assert SessionFile.remove_if_matches(tmp_path, original) is False
+
+    assert SessionFile.read(tmp_path) == replacement
+    assert [path.name for path in tmp_path.iterdir()] == ["live-session.json"]
+
+
+def test_session_removal_never_restores_over_a_newer_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = SessionFile(1234, "old-token", 123, 5.0)
+    replacement = SessionFile(1235, "new-token", 456, 5.0)
+    newest = SessionFile(1236, "newest-token", 789, 5.0)
+    replacement.write(tmp_path)
+    link = os.link
+
+    def publish_then_link(source: Path, target: Path) -> None:
+        newest.write(tmp_path)
+        link(source, target)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(SessionFile, "read", staticmethod(lambda _folder: original))
+        patched.setattr(os, "link", publish_then_link)
+        assert SessionFile.remove_if_matches(tmp_path, original) is False
+
+    assert SessionFile.read(tmp_path) == newest
+    assert [path.name for path in tmp_path.iterdir()] == ["live-session.json"]
+
+
+def test_session_removal_leaves_nothing_behind(tmp_path: Path) -> None:
+    session = SessionFile(1234, "token", 123, 5.0)
+    session.write(tmp_path)
+
+    assert SessionFile.remove_if_matches(tmp_path, session) is True
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_session_file_round_trip_and_remove(tmp_path: Path) -> None:

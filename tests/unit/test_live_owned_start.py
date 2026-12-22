@@ -9,9 +9,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from live_owned_fakes import publish_as_registered_server
 
 from screenshot_tool import live_owned_start
 from screenshot_tool.live_config import LiveSettings, LiveTarget
+from screenshot_tool.live_control import SessionFile
 from screenshot_tool.live_ownership import OWNER_ENV, LiveOwner
 from screenshot_tool.live_reservations import ReservationState, ReservationStore
 from screenshot_tool.process_tree import ProcessIdentity
@@ -36,7 +38,7 @@ def test_owned_start_claims_before_spawn_and_returns_generation_metadata(monkeyp
     monkeypatch.setattr(
         live_owned_start,
         "await_session_file",
-        lambda *_args: live_owned_start.SessionFile(1234, "secret", 123, 64, 128),
+        publish_as_registered_server(store, SessionFile(1234, "secret", 123, 64, 128)),
     )
     monkeypatch.setattr(
         live_owned_start,
@@ -179,7 +181,7 @@ def test_owned_start_reports_foreign_device_as_refusal_after_safe_cleanup(
     monkeypatch.setattr(
         live_owned_start,
         "await_session_file",
-        lambda *_args: live_owned_start.SessionFile(1234, "secret", 123, 64, 128),
+        publish_as_registered_server(store, SessionFile(1234, "secret", 123, 64, 128)),
     )
     monkeypatch.setattr(
         live_owned_start,

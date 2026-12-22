@@ -1,6 +1,7 @@
 """Tests for target-specific timeouts on detached session startup."""
 
 import io
+import os
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,6 +14,7 @@ from screenshot_tool.live_control import ControlServer, SessionFile
 from screenshot_tool.live_ownership import OwnedSession
 from screenshot_tool.live_reservations import ReservationStore
 from screenshot_tool.live_session import LiveSession
+from screenshot_tool.process_tree import ProcessIdentity
 
 
 @pytest.mark.parametrize(
@@ -102,6 +104,8 @@ def test_serve_passes_current_generation_claim_into_live_session(monkeypatch, tm
     assert owner_session.create_owner_record()
     reservations = ReservationStore(tmp_path / "reservations")
     reservations.acquire("Pixel_9_Demos", "caller-a", "generation-a", folder)
+    launcher = ProcessIdentity.capture(os.getpid(), "")
+    assert reservations.update("Pixel_9_Demos", "generation-a", launcher=launcher)
     monkeypatch.setenv("SCREENSHOT_TOOL_RESERVATION_DIR", str(reservations.directory))
     server = MagicMock(spec=ControlServer)
     server.port = 1234
@@ -110,10 +114,13 @@ def test_serve_passes_current_generation_claim_into_live_session(monkeypatch, tm
     monkeypatch.setattr(live_detached, "LiveCLI", lambda _session, _stdin, _stdout: cli)
     live_session = MagicMock(spec=LiveSession)
     monkeypatch.setattr(live_detached, "LiveSession", live_session)
-    monkeypatch.setattr(SessionFile, "write", lambda *_args: None)
-    monkeypatch.setattr(SessionFile, "remove", lambda *_args: None)
 
     assert live_detached.serve(folder, settings, "generation-a") == 0
+
+    registered = reservations.held_avd("Pixel_9_Demos")
+    assert registered is not None and registered.server is not None
+    assert registered.server.pid == os.getpid()  # the server registers itself, never the launcher record
+    assert SessionFile.read(folder) is None
 
     kwargs = live_session.call_args.kwargs
     claim = kwargs["claim"]
@@ -132,3 +139,21 @@ def test_serve_rejects_generation_without_matching_owner_record(monkeypatch, tmp
         live_detached.serve(tmp_path / "session", settings, "generation-a")
 
     server.serve.assert_not_called()
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_serve_finalizer_removes_only_the_session_it_published(monkeypatch, tmp_path, replaced):
+    settings = LiveSettings(target=LiveTarget.ANDROID_EMULATOR, port=8766, project_dir=tmp_path)
+    folder = tmp_path / "session"
+    replacement = SessionFile(4321, "replacement-token", 456, 5.0)
+    server = MagicMock(spec=ControlServer)
+    server.port = 1234
+    if replaced:
+        server.serve.side_effect = lambda *_args: replacement.write(folder)
+    monkeypatch.setattr(live_detached, "ControlServer", lambda: server)
+    monkeypatch.setattr(live_detached, "LiveCLI", lambda _session, _stdin, _stdout: MagicMock(spec=LiveCLI))
+    monkeypatch.setattr(live_detached, "LiveSession", MagicMock(spec=LiveSession))
+
+    assert live_detached.serve(folder, settings) == 0
+
+    assert SessionFile.read(folder) == (replacement if replaced else None)

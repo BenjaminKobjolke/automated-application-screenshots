@@ -145,6 +145,25 @@ def test_reservation_file_is_machine_readable(tmp_path: Path) -> None:
     assert data["generation"] == "generation"
 
 
+def test_launcher_identity_is_optional_and_round_trips(tmp_path: Path) -> None:
+    store = store_at(tmp_path)
+    assert store.acquire("Pixel_9_Demos", "owner", "generation-a", tmp_path / "session")
+    launcher = ProcessIdentity(120, 10.5, "screenshot_tool.live_detached")
+
+    assert store.update("Pixel_9_Demos", "generation-a", launcher=launcher)
+    current = store.held_avd("Pixel_9_Demos")
+    assert current is not None
+    assert current.launcher == launcher
+
+    path = store.reservation_path("Pixel_9_Demos")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("launcher")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    legacy = store.held_avd("Pixel_9_Demos")
+    assert legacy is not None
+    assert legacy.launcher is None
+
+
 def test_process_identity_requires_same_start_time_and_command_marker() -> None:
     process = psutil.Process(os.getpid())
     marker = process.cmdline()[0]

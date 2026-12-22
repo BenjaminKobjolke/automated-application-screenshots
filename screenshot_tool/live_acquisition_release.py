@@ -19,11 +19,13 @@ from screenshot_tool.live_acquisition_store import (
     read_record,
 )
 from screenshot_tool.live_acquisition_types import (
+    AcquisitionRecord,
     AcquisitionState,
     CleanupScope,
     FolderInstance,
     RestorationEvidence,
 )
+from screenshot_tool.live_owned_metadata import metadata_absent
 from screenshot_tool.live_reservations import ReservationStore
 
 REASON_RECEIPT_UNCONFIRMED = "receipt_unconfirmed"
@@ -74,6 +76,8 @@ def record_release(
             if attempt is None:
                 return True
             if released:
+                if not _confirmable(attempt.current()):
+                    return False
                 attempt.confirm_release(target.generation, scope, restoration)
             else:
                 attempt.prove_shutdown(target.generation, scope, restoration)
@@ -94,7 +98,18 @@ def finish_proven_release(target: ReleaseTarget) -> bool:
             held = target.reservations.held_avd(record.binding.request.expected_avd)
             if held is not None and held.generation == target.generation:
                 return False
+            if FolderInstance.capture(Path(record.binding.folder.path)) != record.binding.folder:
+                return False
+            if not _confirmable(record):
+                return False
             attempt.confirm_release(target.generation, record.cleanup_scope, record.restoration)
             return True
     except (ValueError, OSError):
         return False
+
+
+def _confirmable(record: AcquisitionRecord) -> bool:
+    """A fresh confirmation needs the bound folder free of owner and session metadata; a replay does not."""
+    if record.state is AcquisitionState.UPSTREAM_RELEASED:
+        return True
+    return metadata_absent(Path(record.binding.folder.path))

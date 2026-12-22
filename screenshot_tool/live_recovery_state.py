@@ -58,6 +58,7 @@ class RecoveryRecord:
     completion_receipt: bool = False
     restoration_flushed: bool = False
     shutdown_failure: ShutdownFailure | None = None
+    server_launcher: ProcessIdentity | None = None
 
     @property
     def avd(self) -> str:

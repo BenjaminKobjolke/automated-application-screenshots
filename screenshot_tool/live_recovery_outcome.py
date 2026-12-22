@@ -9,8 +9,7 @@ from dataclasses import dataclass
 from screenshot_tool import live_acquisition_release
 from screenshot_tool.live_acquisition_release import ReleaseTarget
 from screenshot_tool.live_acquisition_types import CleanupScope, RestorationEvidence
-from screenshot_tool.live_control import SessionFile, session_bound_to
-from screenshot_tool.live_ownership import OwnedSession
+from screenshot_tool.live_owned_metadata import remove_owned_metadata
 from screenshot_tool.live_recovery_device import RecoveredDevice
 from screenshot_tool.live_recovery_state import RecoveryBinding, RecoveryRead, RecoveryReadStatus
 from screenshot_tool.live_recovery_store import RecoveryStore
@@ -32,22 +31,20 @@ class RecoveryResult:
     exit_code: int
 
 
-def remove_matching_metadata(binding: RecoveryBinding, recovery_store: RecoveryStore) -> None:
+def remove_matching_metadata(binding: RecoveryBinding, recovery_store: RecoveryStore) -> bool:
     """Remove only this receipted generation's session and owner markers."""
     read = recovery_store.read()
     if read.record is None:
-        return
-    owner_record = OwnedSession.read_owner_record(binding.folder)
-    if owner_record is not None and owner_record.matches(
+        return False
+    reservation = AvdReservation(
         owner=binding.owner.value,
         generation=binding.expected_generation,
         avd=binding.request.avd,
-        folder=binding.folder,
-    ):
-        session = SessionFile.read(binding.folder)
-        if session_bound_to(session, read.record.server):
-            SessionFile.remove(binding.folder)
-        (binding.folder / "live-owner.json").unlink(missing_ok=True)
+        folder=str(binding.folder.resolve()),
+        state=ReservationState.STOPPING,
+        server=read.record.server,
+    )
+    return remove_owned_metadata(binding.folder, binding.owner, [reservation]).ok
 
 
 def stop_recovered_device(
@@ -201,7 +198,15 @@ def finish_receipt(
     if not record_acquisition_release(reservations, binding, progress, released=False):
         return receipt_unconfirmed(binding, progress, released=False)
     try:
-        remove_matching_metadata(binding, recovery_store)
+        if not remove_matching_metadata(binding, recovery_store):
+            return result(
+                RecoveryReason.SHUTDOWN_UNCONFIRMED,
+                RecoveryAction.FAILED,
+                1,
+                binding=binding,
+                progress=progress,
+                complete=True,
+            )
         released = reservations.finalize_recovery(binding, recovery_store=recovery_store)
     except OSError:
         released = False
