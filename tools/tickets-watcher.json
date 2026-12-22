@@ -43,10 +43,10 @@
       "code_quality": "green"
     },
     "tools\\run_tests.bat": {
-      "test": "green"
+      "test": "failed"
     },
     "tools\\run_integration_tests.bat": {
-      "test": "failed"
+      "test": "green"
     },
     "tools\\analyze_changed_and_new_files.bat": {
       "code_quality": "green"
@@ -57,8 +57,26 @@
   "project_id": 12315,
   "analysis_test_timeout_seconds": 1700,
   "analysis_command_failing_tests": {
-    "tools\\run_integration_tests.bat": [
-      "tests/integration/test_web_video_pages.py::test_web_pages_cli_waits_for_decoded_video_frame"
+    "tools\\run_tests.bat": [
+      "tests/unit/test_live_acquisition_recovery.py",
+      "tests/unit/test_live_acquisition_release.py",
+      "tests/unit/test_live_contract_fixtures.py",
+      "tests/unit/test_live_detached_ownership.py",
+      "tests/unit/test_live_detached_timeout.py",
+      "tests/unit/test_live_legacy_retirement_cli.py",
+      "tests/unit/test_live_main.py",
+      "tests/unit/test_live_main_owned_start.py",
+      "tests/unit/test_live_owned_recovery.py",
+      "tests/unit/test_live_owned_recovery_attempt.py",
+      "tests/unit/test_live_owned_start.py",
+      "tests/unit/test_live_owned_start_receipt.py",
+      "tests/unit/test_live_owned_start_receipt_replay.py",
+      "tests/unit/test_live_owned_stop_dispatch.py",
+      "tests/unit/test_live_owned_stop_dispatch_saved.py",
+      "tests/unit/test_main_demo_overrides.py",
+      "tests/unit/test_main_idle_alert.py",
+      "tests/unit/test_web_cli_dispatch.py",
+      "tests/unit/test_web_cli_dispatch_reject.py"
     ]
   }
 }
