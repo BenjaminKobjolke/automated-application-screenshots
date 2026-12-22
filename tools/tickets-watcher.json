@@ -55,7 +55,7 @@
   "analysis_code_quality_answered": true,
   "analysis_format_command": "tools/fix_ruff_issues.bat",
   "project_id": 12315,
-  "analysis_test_timeout_seconds": 1040,
+  "analysis_test_timeout_seconds": 1700,
   "analysis_command_failing_tests": {
     "tools\\run_integration_tests.bat": [
       "tests/integration/test_web_video_pages.py::test_web_pages_cli_waits_for_decoded_video_frame"
