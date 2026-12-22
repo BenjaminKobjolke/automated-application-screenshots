@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 
 from screenshot_tool import live_acquisition_release
-from screenshot_tool.live_acquisition_release import ReleaseTarget
 from screenshot_tool.live_acquisition_records import REASON_SCOPE_CONFLICT
+from screenshot_tool.live_acquisition_release import ReleaseTarget
 from screenshot_tool.live_owned_stop import stop_reservation_processes
 from screenshot_tool.live_ownership import OwnedSession
 from screenshot_tool.live_recovery_attempt import (
