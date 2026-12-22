@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 _APPEARANCES = ("light", "dark")
 # The updater's sets.json schema: an app version, no path separators.
@@ -48,8 +48,22 @@ def _text(data: Mapping[str, Any], key: str, where: str = "") -> str:
     return value
 
 
+def _is_number(value: Any) -> TypeGuard[float]:
+    """Whether a JSON value is a number; JSON booleans are Python ints, so exclude them."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _lists_text(value: Any) -> TypeGuard[list[str]]:
+    """Whether a JSON value is a non-empty list of non-blank strings."""
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(text, str) and text.strip() for text in value)
+    )
+
+
 def _positive(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+    if not _is_number(value) or value <= 0:
         raise ProfileError(f"{name} must be a positive number of seconds")
     return float(value)
 
@@ -77,7 +91,8 @@ def _version(value: Any) -> str:
 
 
 def _port(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
+    is_integer = isinstance(value, int) and not isinstance(value, bool)
+    if not is_integer or not 1 <= value <= 65535:
         raise ProfileError("port must be the AUTOMATION_HOST port built into the app (1-65535)")
     return value
 

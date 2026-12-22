@@ -20,6 +20,7 @@ from .ios_media_profile_fields import (
     ProfileError,
     _appearance,
     _content_size,
+    _lists_text,
     _object,
     _optional_text,
     _port,
@@ -254,11 +255,7 @@ def _expected_text(
     expected: dict[str, tuple[str, ...]] = {}
     for locale in locales:
         texts = raw.get(locale.store_locale)
-        if (
-            not isinstance(texts, list)
-            or not texts
-            or not all(isinstance(text, str) and text.strip() for text in texts)
-        ):
+        if not _lists_text(texts):
             raise ProfileError(
                 f"{where}expected_text.{locale.store_locale} must list visible text for that locale"
             )

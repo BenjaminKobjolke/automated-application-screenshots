@@ -29,7 +29,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .ios_media_profile_fields import ProfileError
+from .ios_media_profile_fields import ProfileError, _is_number
 from .live_input import InputKind, InputRequest, PressKey, TextMatch
 
 _ACTIONS = ("wait", "tap_text", "tap_key", "type_text", "press_key")
@@ -86,7 +86,7 @@ def parse_preview(raw: Any, locales: Sequence[str]) -> PreviewScript | None:
     if all(step.action == "wait" for step in steps):
         raise ProfileError("app_preview must contain real interaction, not only waits")
     poster = raw.get("poster_seconds", 5)
-    if isinstance(poster, bool) or not isinstance(poster, (int, float)) or poster < 0:
+    if not _is_number(poster) or poster < 0:
         raise ProfileError("app_preview.poster_seconds must be a number of seconds")
     return PreviewScript(raw["start"], steps, float(poster))
 
@@ -101,7 +101,7 @@ def _step(item: Any, index: int, locales: Sequence[str]) -> PreviewStep:
     action = item["do"]
     if action == "wait":
         seconds = item.get("seconds")
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds <= 0:
+        if not _is_number(seconds) or seconds <= 0:
             raise ProfileError(f"{where}.seconds must be a positive number")
         return PreviewStep(action, seconds=float(seconds))
     text = _localized(item.get("text"), f"{where}.text", locales) if "text" in item else None
