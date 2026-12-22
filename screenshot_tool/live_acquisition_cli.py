@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from screenshot_tool.live_acquisition_store import AcquisitionStore, public_reason
+from screenshot_tool.live_acquisition_records import public_reason
+from screenshot_tool.live_acquisition_store import AcquisitionStore
 from screenshot_tool.live_acquisition_types import (
     OPERATION_OWNED_START_RESULT,
     REASON_INVALID_REQUEST,

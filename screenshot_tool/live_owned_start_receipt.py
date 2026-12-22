@@ -16,11 +16,10 @@ from pathlib import Path
 from typing import TextIO
 
 from screenshot_tool import live_owned_start
+from screenshot_tool.live_acquisition_records import REASON_EVIDENCE_UNAVAILABLE, public_reason
 from screenshot_tool.live_acquisition_store import (
-    REASON_EVIDENCE_UNAVAILABLE,
     AcquisitionStore,
     FencedAttempt,
-    public_reason,
 )
 from screenshot_tool.live_acquisition_types import (
     OPERATION_OWNED_START,

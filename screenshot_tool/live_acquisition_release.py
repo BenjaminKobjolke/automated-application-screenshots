@@ -10,14 +10,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from screenshot_tool.live_acquisition_store import (
+from screenshot_tool.live_acquisition_records import (
     REASON_ATTEMPT_CONFLICT,
     REASON_EVIDENCE_UNAVAILABLE,
     REASON_FOLDER_CONFLICT,
     REASON_SCOPE_CONFLICT,
-    AcquisitionStore,
     read_record,
 )
+from screenshot_tool.live_acquisition_store import AcquisitionStore
 from screenshot_tool.live_acquisition_types import (
     AcquisitionRecord,
     AcquisitionState,

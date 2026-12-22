@@ -8,7 +8,6 @@ choices (another simulator, another bundle) are command-line overrides.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
@@ -20,7 +19,6 @@ from .ios_media_profile_fields import (
     ProfileError,
     _appearance,
     _content_size,
-    _lists_text,
     _object,
     _optional_text,
     _port,
@@ -29,7 +27,10 @@ from .ios_media_profile_fields import (
     _text,
     _version,
 )
-from .ios_media_slots import MAX_FILES_PER_SET, SLOT_SIZES, STORE_LOCALES
+from .ios_media_profile_locales import MediaLocale, _locales
+from .ios_media_profile_scenes import _scenes
+from .ios_media_profile_types import MediaScene
+from .ios_media_slots import SLOT_SIZES
 
 __all__ = [
     "MediaDevice",
@@ -40,7 +41,6 @@ __all__ = [
     "load_profile",
 ]
 
-_SCENE_NAME = re.compile(r"^[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 _KEYS = {
     "schema",
     "app",
@@ -59,20 +59,6 @@ _KEYS = {
 
 
 @dataclass(frozen=True)
-class MediaLocale:
-    """One App Store locale and how the app is launched in it."""
-
-    store_locale: str  # App Store id, e.g. "de-DE"
-    language: str  # -AppleLanguages value, e.g. "de"
-    region: str  # -AppleLocale value, e.g. "de_DE"
-
-    @property
-    def launch_args(self) -> tuple[str, ...]:
-        """Simulator launch arguments that set the app's system language and region."""
-        return ("-AppleLanguages", f"({self.language})", "-AppleLocale", self.region)
-
-
-@dataclass(frozen=True)
 class MediaDevice:
     """One App Store screenshot slot and the dedicated simulator that fills it."""
 
@@ -82,16 +68,6 @@ class MediaDevice:
     # runtime is refused before anything is installed.
     device_type: str | None = None  # simctl device type id or its last part, e.g. iPhone-17-Pro
     runtime: str | None = None  # e.g. "26.3"
-
-
-@dataclass(frozen=True)
-class MediaScene:
-    """One store screenshot: the app screen and the text that proves it is showing."""
-
-    name: str  # file stem and order, e.g. "01-home"
-    screen: str
-    expected_text: Mapping[str, tuple[str, ...]]
-    section: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,25 +147,6 @@ def load_profile(
     )
 
 
-def _locales(data: dict[str, Any]) -> tuple[MediaLocale, ...]:
-    raw = _object(data, "locales")
-    if not raw:
-        raise ProfileError("locales must name at least one App Store locale")
-    locales = []
-    for store_locale, launch in raw.items():
-        if store_locale not in STORE_LOCALES:
-            raise ProfileError(f"locale {store_locale!r} is not an App Store Connect locale id")
-        if not isinstance(launch, dict):
-            raise ProfileError(f"locales.{store_locale} must be an object")
-        where = f"locales.{store_locale}."
-        locales.append(
-            MediaLocale(
-                store_locale, _text(launch, "language", where), _text(launch, "region", where)
-            )
-        )
-    return tuple(locales)
-
-
 def _devices(data: dict[str, Any], overrides: Mapping[str, str]) -> tuple[MediaDevice, ...]:
     raw = _object(data, "devices")
     if not raw:
@@ -218,49 +175,6 @@ def _devices(data: dict[str, Any], overrides: Mapping[str, str]) -> tuple[MediaD
             )
         )
     return tuple(devices)
-
-
-def _scenes(data: dict[str, Any], locales: tuple[MediaLocale, ...]) -> tuple[MediaScene, ...]:
-    raw = data.get("scenes")
-    if not isinstance(raw, list) or not raw:
-        raise ProfileError("scenes must be a non-empty list")
-    if len(raw) > MAX_FILES_PER_SET:
-        raise ProfileError(f"at most {MAX_FILES_PER_SET} scenes fit one App Store set")
-    scenes: list[MediaScene] = []
-    for index, item in enumerate(raw):
-        where = f"scenes[{index}]."
-        if not isinstance(item, dict):
-            raise ProfileError(f"{where[:-1]} must be an object")
-        name = _text(item, "name", where)
-        if not _SCENE_NAME.match(name):
-            raise ProfileError(f"{where}name {name!r} must look like '01-home'")
-        if any(scene.name == name for scene in scenes):
-            raise ProfileError(f"scene {name} is listed twice")
-        scenes.append(
-            MediaScene(
-                name=name,
-                screen=_text(item, "screen", where),
-                expected_text=_expected_text(item, where, locales),
-                section=item.get("section"),
-            )
-        )
-    return tuple(scenes)
-
-
-def _expected_text(
-    item: dict[str, Any], where: str, locales: tuple[MediaLocale, ...]
-) -> dict[str, tuple[str, ...]]:
-    """Every scene must prove its content in every locale: frame checks alone miss error screens."""
-    raw = _object(item, "expected_text", where=where)
-    expected: dict[str, tuple[str, ...]] = {}
-    for locale in locales:
-        texts = raw.get(locale.store_locale)
-        if not _lists_text(texts):
-            raise ProfileError(
-                f"{where}expected_text.{locale.store_locale} must list visible text for that locale"
-            )
-        expected[locale.store_locale] = tuple(texts)
-    return expected
 
 
 def _diagnostics(app: dict[str, Any]) -> str | None:
