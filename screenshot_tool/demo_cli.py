@@ -11,12 +11,12 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from . import config, fancyzones
 from .app_logger import AppLogger
 from .config import DemoSpec
 from .demo_common import (
+    TAIL_S,
     _clear_stale_stills,
     _run_label,
     _run_verify,
@@ -24,15 +24,15 @@ from .demo_common import (
     run_all,
     texts_file_for,
 )
-from .demo_launch import build_launch_command, child_env, write_app_settings_file
+from .demo_launch import (
+    build_launch_command,
+    child_env,
+    write_app_settings_file,
+    write_steps_file,
+)
 from .demo_server import DemoServer
 from .network_demo_cli import NetworkDemoCLI
 from .platform_support import windows_only_error
-
-if TYPE_CHECKING:
-    from .recorder import Recorder
-
-TAIL_S = 0.5
 
 __all__ = ["DemoCLI", "_run_label"]
 
@@ -106,15 +106,24 @@ class DemoCLI:
         from .window_stacking import WindowStacking
 
         server = DemoServer()
-        settings_file = write_app_settings_file(demo, Path(tempfile.gettempdir()))
-        cmd = build_launch_command(launch, demo, server.port, settings_file, language, texts_file)
+        # The files the app is launched with; gone again when the run is over.
+        files = tempfile.TemporaryDirectory()
+        settings_file = write_app_settings_file(demo, Path(files.name))
+        cmd = build_launch_command(
+            launch,
+            demo,
+            server.port,
+            settings_file,
+            language,
+            texts_file,
+            write_steps_file(demo, Path(files.name)),
+        )
         out_dir.mkdir(parents=True, exist_ok=True)
         _clear_stale_stills(out_dir)
         if launch.minimize_all:
             WindowStacking.minimize_all()
         AppLogger.info(f"Launching: {' '.join(cmd)}")
         proc = subprocess.Popen(cmd, cwd=launch.cwd, env=child_env(launch, demo, language))
-        recorder: Recorder | None = None
         try:
             if not desktop_demo._accept_connection(server, proc):
                 return False
@@ -124,6 +133,7 @@ class DemoCLI:
             hwnd = desktop_demo._wait_for_started_hwnd(server, proc)
             if hwnd is None:
                 return False
+            started = time.monotonic()
             AppLogger.info(f"Recording window '{WindowFinder.get_window_title(hwnd)}'")
             WindowFinder.bring_to_foreground(hwnd)
             WindowGeometry.move_into_work_area(hwnd)
@@ -142,6 +152,12 @@ class DemoCLI:
                 max_size=demo.max_output_size,
                 min_size=demo.min_capture_size,
             )
+            if demo.recorder == "ffmpeg":
+                # The app's step clock runs from demo_started, the take from here.
+                AppLogger.info(
+                    f"ffmpeg recording starts {time.monotonic() - started:.2f}s after demo_started"
+                )
+                return desktop_demo._stream_demo(demo, language, server, proc, recorder)
             if demo.wants_video:
                 recorder.start()
             ok = desktop_demo._event_loop(server, proc, recorder)
@@ -163,5 +179,4 @@ class DemoCLI:
         finally:
             server.close()
             desktop_demo._shutdown(proc)
-            if settings_file is not None:
-                settings_file.unlink(missing_ok=True)
+            files.cleanup()

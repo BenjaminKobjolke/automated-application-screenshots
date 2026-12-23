@@ -76,3 +76,32 @@ def test_write_app_settings_file_writes_json_object(tmp_path):
 def test_write_app_settings_file_none_without_settings(tmp_path):
     settings = config.load_config(write_config(tmp_path, DEMO_ONLY))
     assert demo_launch.write_app_settings_file(settings.demos[0], tmp_path) is None
+
+
+WITH_STEPS = {
+    **DEMO_ONLY,
+    "demos": [{"id": 701, "name": "scene", "steps": [{"type": "pause", "seconds": 1, "at": 2}]}],
+}
+
+
+def test_write_steps_file_writes_the_steps_array_unchanged(tmp_path):
+    settings = config.load_config(write_config(tmp_path, WITH_STEPS))
+    path = demo_launch.write_steps_file(settings.demos[0], tmp_path)
+    assert path is not None
+    assert path.name == "demo-701-steps.json"
+    assert json.loads(path.read_text(encoding="utf-8")) == WITH_STEPS["demos"][0]["steps"]
+
+
+def test_write_steps_file_none_without_steps(tmp_path):
+    settings = config.load_config(write_config(tmp_path, DEMO_ONLY))
+    assert demo_launch.write_steps_file(settings.demos[0], tmp_path) is None
+
+
+def test_build_launch_command_appends_steps_file_arg(tmp_path):
+    settings = config.load_config(write_config(tmp_path, WITH_STEPS))
+    assert settings.launch is not None
+    steps_file = tmp_path / "steps.json"
+    cmd = demo_launch.build_launch_command(
+        settings.launch, settings.demos[0], port=1234, settings_file=None, steps_file=steps_file
+    )
+    assert cmd[-2:] == ["--automation-demo-steps", str(steps_file)]

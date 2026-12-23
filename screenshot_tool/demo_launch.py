@@ -37,10 +37,11 @@ def build_launch_command(
     settings_file: Path | None,
     language: str | None = None,
     texts_file: Path | None = None,
+    steps_file: Path | None = None,
 ) -> list[str]:
     """Substitute {demo_id}/{port}/{width}/{height} placeholders into the launch
     command and append --automation-demo-settings / --automation-demo-language /
-    --automation-demo-texts when given."""
+    --automation-demo-texts / --automation-demo-steps when given."""
     values = {"demo_id": demo.id, "port": port, "width": demo.width, "height": demo.height}
     command = [arg.format(**values) for arg in launch.command]
     if settings_file is not None:
@@ -49,7 +50,14 @@ def build_launch_command(
         command += ["--automation-demo-language", language]
     if texts_file is not None:
         command += ["--automation-demo-texts", str(texts_file)]
+    if steps_file is not None:
+        command += ["--automation-demo-steps", str(steps_file)]
     return command
+
+
+def _write_json(path: Path, data: object) -> Path:
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
 
 
 def write_app_settings_file(demo: DemoSpec, directory: Path) -> Path | None:
@@ -63,6 +71,17 @@ def write_app_settings_file(demo: DemoSpec, directory: Path) -> Path | None:
     """
     if not demo.app_settings:
         return None
-    path = directory / f"demo-{demo.id}-settings.json"
-    path.write_text(json.dumps(dict(demo.app_settings)), encoding="utf-8")
-    return path
+    return _write_json(directory / f"demo-{demo.id}-settings.json", dict(demo.app_settings))
+
+
+def write_steps_file(demo: DemoSpec, directory: Path) -> Path | None:
+    """Write the demo's steps as a JSON array file for --automation-demo-steps.
+
+    The app plays them instead of a demo registered in its own code.
+
+    Returns:
+        The file path, or None when the demo has no steps.
+    """
+    if not demo.steps:
+        return None
+    return _write_json(directory / f"demo-{demo.id}-steps.json", list(demo.steps))

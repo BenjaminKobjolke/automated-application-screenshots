@@ -18,6 +18,7 @@ Namespaced so they never clash with your app's own arguments:
 --automation-demo-settings <path> JSON file with app-specific settings (optional)
 --automation-demo-language <lang> UI language for this run, e.g. "de" (optional)
 --automation-demo-texts <path>    JSON file with localized demo texts (optional)
+--automation-demo-steps <path>    JSON file with the steps to play (optional)
 ```
 
 Rules:
@@ -42,6 +43,12 @@ Rules:
   e.g. `{"price": "preis"}`. Fill `{placeholder}`s in your demo script's typed
   text from it (connector >= 0.4.0 ships `localize_script`). Screenshot names
   stay unlocalized — they are filenames.
+- `--automation-demo-steps` is sent when the config demo has `steps`: one JSON
+  array of step objects, written from the config and deleted after the run.
+  Play these steps instead of a demo registered under the id; the id then need
+  not be registered at all. The Python connector (>= 0.8.0) decodes the file in
+  `parse_demo_args` (`options.demo_steps`) and supports `"at": <seconds>` cues
+  counted from `demo_started`, for scenes timed against a narration track.
 - Note: the recording contains **physical** pixels. On a 150 % scaled display a
   640×420 window records as 960×630.
 
@@ -286,6 +293,7 @@ With the connector's live screen registry, `screenshot-tool --live` keeps the ap
 - [ ] Window resizes to `--automation-demo-width/height`
 - [ ] `--automation-demo-settings` JSON applied before the window shows
 - [ ] `--automation-demo-texts` placeholders filled into the demo script
+- [ ] `--automation-demo-steps` steps played instead of a registered demo
 - [ ] Demo starts from clean, deterministic state; user settings untouched
 - [ ] Events sent: `demo_started` (with `hwnd`), `screenshot` per still (optionally with a base64 `png`), `demo_ended`
 - [ ] App quits ~1 s after `demo_ended`

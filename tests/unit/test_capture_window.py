@@ -72,3 +72,9 @@ def test_capture_rejects_empty_window(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Invalid window dimensions"):
         WindowCapture.capture_window(MAIN)
+
+
+def test_visible_bounds_are_the_frame_clamped_to_the_work_area(monkeypatch):
+    monkeypatch.setattr(WindowGeometry, "get_work_area", lambda _hwnd: (0, 0, 300, 400))
+
+    assert WindowCapture.visible_bounds(MAIN) == (100, 200, 300, 400)

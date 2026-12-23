@@ -25,8 +25,8 @@ except Exception:
         ctypes.windll.user32.SetProcessDPIAware()
 
 
-def _print_window(hwnd: int, size: tuple[int, int]) -> Image.Image | None:
-    """Render the whole window rect (size = width, height) via PrintWindow; None on failure."""
+def _print_pixels(hwnd: int, size: tuple[int, int], flags: int) -> ctypes.Array[ctypes.c_char] | None:
+    """PrintWindow into a size (width, height) bitmap; its BGRX rows, None on failure."""
     width, height = size
     user32, gdi32 = win32_api.user32, win32_api.gdi32
     window_dc = user32.GetWindowDC(hwnd)
@@ -34,15 +34,23 @@ def _print_window(hwnd: int, size: tuple[int, int]) -> Image.Image | None:
     bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
     try:
         gdi32.SelectObject(memory_dc, bitmap)
-        if not user32.PrintWindow(hwnd, memory_dc, win32_api.PW_RENDERFULLCONTENT):
+        if not user32.PrintWindow(hwnd, memory_dc, flags):
             return None
         pixels = ctypes.create_string_buffer(width * height * 4)
         gdi32.GetBitmapBits(bitmap, len(pixels), pixels)
-        return Image.frombuffer("RGB", size, pixels, "raw", "BGRX", 0, 1)
+        return pixels
     finally:
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(memory_dc)
         user32.ReleaseDC(hwnd, window_dc)
+
+
+def _print_window(hwnd: int, size: tuple[int, int]) -> Image.Image | None:
+    """Render the whole window rect (size = width, height) via PrintWindow; None on failure."""
+    pixels = _print_pixels(hwnd, size, win32_api.PW_RENDERFULLCONTENT)
+    if pixels is None:
+        return None
+    return Image.frombuffer("RGB", size, pixels, "raw", "BGRX", 0, 1)
 
 
 def _process_id(hwnd: int) -> int:
@@ -100,18 +108,9 @@ class WindowCapture:
         Raises:
             RuntimeError: If capture fails
         """
-        # Real visible bounds (no invisible DWM border), clamped to the work area
-        # so the taskbar can't appear even when the window overlaps it.
-        left, top, right, bottom = WindowGeometry.get_extended_frame_bounds(hwnd)
-        work = WindowGeometry.get_work_area(hwnd)
-        if work is not None:
-            left, top = max(left, work[0]), max(top, work[1])
-            right, bottom = min(right, work[2]), min(bottom, work[3])
+        left, top, right, bottom = WindowCapture.visible_bounds(hwnd)
         width = right - left
         height = bottom - top
-
-        if width <= 0 or height <= 0:
-            raise RuntimeError(f"Invalid window dimensions: {width}x{height}")
 
         rendered = _render_window_stack(hwnd)
         if rendered is not None:
@@ -122,6 +121,50 @@ class WindowCapture:
 
         # Screen-region grab handles DPI scaling correctly but needs an unlocked desktop
         return pyautogui.screenshot(region=(left, top, width, height))
+
+    @staticmethod
+    def visible_bounds(hwnd: int) -> tuple[int, int, int, int]:
+        """A window's visible frame as (left, top, right, bottom) screen pixels.
+
+        The real visible bounds (no invisible DWM border), clamped to the work
+        area so the taskbar can't appear even when the window overlaps it.
+
+        Raises:
+            RuntimeError: If nothing of the window is visible
+        """
+        left, top, right, bottom = WindowGeometry.get_extended_frame_bounds(hwnd)
+        work = WindowGeometry.get_work_area(hwnd)
+        if work is not None:
+            left, top = max(left, work[0]), max(top, work[1])
+            right, bottom = min(right, work[2]), min(bottom, work[3])
+        if right - left <= 0 or bottom - top <= 0:
+            raise RuntimeError(f"Invalid window dimensions: {right - left}x{bottom - top}")
+        return left, top, right, bottom
+
+    @staticmethod
+    def client_size(hwnd: int) -> tuple[int, int]:
+        """A window's client area as (width, height) pixels.
+
+        Raises:
+            RuntimeError: If the window has no client area
+        """
+        rect = wintypes.RECT()
+        win32_api.user32.GetClientRect(hwnd, ctypes.byref(rect))
+        if rect.right <= 0 or rect.bottom <= 0:
+            raise RuntimeError(f"Invalid window dimensions: {rect.right}x{rect.bottom}")
+        return rect.right, rect.bottom
+
+    @staticmethod
+    def client_pixels(hwnd: int, size: tuple[int, int]) -> bytes | None:
+        """The client area as raw BGRX rows of ``size``; None when the window cannot be printed.
+
+        The window paints itself for this (no compositor, no screen), so it works
+        while the desktop is locked or the window is covered.
+        """
+        # shortcut: popups and dialogs are separate windows and are not in this picture;
+        # paste them in like _render_window_stack does once a recorded app shows one.
+        pixels = _print_pixels(hwnd, size, win32_api.PW_CLIENTONLY)
+        return None if pixels is None else pixels.raw
 
     @staticmethod
     def save_screenshot(image: Image.Image, output_path: Path) -> None:

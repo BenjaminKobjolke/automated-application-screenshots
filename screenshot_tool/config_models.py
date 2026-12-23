@@ -1,6 +1,7 @@
 """Typed configuration models shared by the config parsers."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .compose_models import _FIT_KNOBS as _FIT_KNOBS
@@ -116,6 +117,11 @@ class DemoSpec:
     # Network mode: steps sent to the app verbatim instead of a demo registered
     # in the app (see the connector's docs/WRITING_DEMOS.md for the shape).
     steps: tuple[dict[str, Any], ...] = ()
+    # Launch mode: "frames" keeps captured frames in memory (GIFs, short clips);
+    # "ffmpeg" streams the window region to demo.mp4 in real time (long takes).
+    recorder: str = "frames"
+    # Narration muxed into an "ffmpeg" recording, starting at its first frame.
+    audio: Path | None = None
 
     @property
     def wants_video(self) -> bool:
