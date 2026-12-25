@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
-import psutil
 import pytest
 from android_fake_helpers import (
     install_fake_android,
@@ -17,40 +15,48 @@ from android_fake_helpers import (
     seed_avd_state,
     wait_for_barrier,
 )
-from live_detached_helpers import ROOT, call, running, write_config
+from live_detached_helpers import call, capture_command, running, write_config
 from live_recovery_helpers import (
     AVD,
     owned_error_session,
     recover,
+    recovery_args,
     recovery_blocked_at_release,
     request_file,
     start_recovery,
+    stop_owned_args,
+    wait_for_path,
 )
 
 from screenshot_tool.live_recovery_types import RECOVERY_LOCK_SECONDS
+
+_OBSERVE_CLEANUP_LOCK = """
+import sys
+from pathlib import Path
+
+from screenshot_tool.live_reservations import ReservationStore
+from screenshot_tool.main import main
+
+contended = Path(sys.argv.pop(1))
+original = ReservationStore.owned_cleanup_lock
+
+def observe_contention(store, *, timeout):
+    try:
+        with original(store, timeout=0):
+            raise AssertionError("first recovery did not hold the cleanup lock")
+    except TimeoutError:
+        contended.touch()
+    return original(store, timeout=timeout)
+
+ReservationStore.owned_cleanup_lock = observe_contention
+raise SystemExit(main())
+"""
 
 
 @pytest.fixture
 def request_fixture(request):
     """Pass pytest cleanup registration into the fake SDK installer."""
     return request
-
-
-def wait_for_lock_waiter(process: subprocess.Popen[str], lock: Path, timeout: float = 30.0) -> None:
-    """Wait until the process (or the interpreter a venv launcher spawned) has opened the lock."""
-    # file_lock opens the lock file immediately before it starts polling for the lock.
-    root = psutil.Process(process.pid)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        assert process.poll() is None, process.communicate()
-        try:
-            candidates = [root, *root.children(recursive=True)]
-            if any(Path(item.path) == lock for proc in candidates for item in proc.open_files()):
-                return
-        except (psutil.AccessDenied, psutil.NoSuchProcess):
-            pass
-        time.sleep(0.02)
-    raise AssertionError(f"process {process.pid} never opened {lock}")
 
 
 def test_two_recovery_callers_race_without_duplicate_emulator_launches(
@@ -61,23 +67,25 @@ def test_two_recovery_callers_race_without_duplicate_emulator_launches(
     seed_avd_state(state, AVD, packages=["com.example.validation"])
     request_path = request_file(tmp_path, package="com.example.validation")
     monkeypatch.setenv("FAKE_ANDROID_BARRIER_COMMAND", "adb devices")
-    first = start_recovery(folder, request_path)
-    processes = [first]
-    try:
-        wait_for_barrier(state, 1)
-        second = start_recovery(folder, request_path)
-        processes.append(second)
-        wait_for_lock_waiter(second, reservations.directory / "owned-cleanup.lock")
-        # Hold past the plain lock timeout: recovery must keep waiting for the whole attempt.
-        time.sleep(RECOVERY_LOCK_SECONDS + 0.2)
-        assert len(list((state / "barrier").glob("*.reached"))) == 1
-    finally:
-        release_barrier(state)
-    results = [process.communicate(timeout=120) for process in processes]
+    args = recovery_args(folder, request_path)
+    contended = tmp_path / "cleanup-lock.contended"
+    waiter_args = [sys.executable, "-c", _OBSERVE_CLEANUP_LOCK, str(contended), *args[3:]]
+    with capture_command(args) as first, ExitStack() as children:
+        try:
+            wait_for_barrier(state, 1)
+            second = children.enter_context(capture_command(waiter_args))
+            wait_for_path(contended)
+            # Hold past the plain lock timeout: recovery has to wait for the whole attempt.
+            time.sleep(RECOVERY_LOCK_SECONDS + 0.2)
+            assert second.process.poll() is None, second.result()
+            assert len(list((state / "barrier").glob("*.reached"))) == 1
+        finally:
+            release_barrier(state)
+        results = [first.result(), second.result()]
     commands = (state / "calls.log").read_text(encoding="utf-8").splitlines()
-    replies = [json.loads(stdout.splitlines()[-1]) for stdout, _stderr in results]
+    replies = [json.loads(result.stdout.splitlines()[-1]) for result in results]
 
-    assert any(process.returncode == 0 for process in processes), results
+    assert any(result.returncode == 0 for result in results), results
     assert sum(line.startswith("start ") for line in commands) == 1
     assert sum(reply["reason"] == "owned_resources_cleaned" for reply in replies) == 1
     assert sum(reply["reason"] == "already_recovered" for reply in replies) == 1
@@ -93,34 +101,36 @@ def test_legacy_cleanup_and_start_refuse_while_recovery_is_paused(
     seed_avd_state(state, AVD)
     request_path = request_file(tmp_path)
     monkeypatch.setenv("FAKE_ANDROID_BARRIER_COMMAND", "adb devices")
-    recovery = start_recovery(folder, request_path)
-    try:
-        wait_for_barrier(state, 1)
-        cleanup = subprocess.Popen(
-            [sys.executable, "-m", "screenshot_tool.main", "--live-stop-owned", str(folder)],
-            cwd=ROOT,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=os.environ.copy(),
-        )
-        config = write_config(tmp_path, avd=AVD)
-        start = call("--config", str(config), "--live-start", str(tmp_path / "other-session"))
-    finally:
-        release_barrier(state)
-    recovery_out, recovery_err = recovery.communicate(timeout=120)
-    cleanup_out, cleanup_err = cleanup.communicate(timeout=120)
+    with (
+        capture_command(recovery_args(folder, request_path)) as recovery_cli,
+        ExitStack() as children,
+    ):
+        try:
+            wait_for_barrier(state, 1)
+            cleanup_cli = children.enter_context(capture_command(stop_owned_args(folder)))
+            config = write_config(tmp_path, avd=AVD)
+            start = call(
+                "--config",
+                str(config),
+                "--live-start",
+                str(tmp_path / "other-session"),
+                timeout=20,
+            )
+        finally:
+            release_barrier(state)
+        recovery = recovery_cli.result()
+        cleanup = cleanup_cli.result()
     calls = (state / "calls.log").read_text(encoding="utf-8")
 
-    assert cleanup.returncode == 0, cleanup_out + cleanup_err
-    assert json.loads(cleanup_out.splitlines()[-1])["reason"] in {
+    assert cleanup.returncode == 0, cleanup.stdout + cleanup.stderr
+    assert json.loads(cleanup.stdout.splitlines()[-1])["reason"] in {
         "recovery_in_progress",
         "already_recovered",
     }
-    assert json.loads(cleanup_out.splitlines()[-1])["action"] == "noop"
+    assert json.loads(cleanup.stdout.splitlines()[-1])["action"] == "noop"
     assert start.returncode == 4, start.stdout + start.stderr
     assert json.loads(start.stdout)["reason"] == "reserved"
-    assert recovery.returncode == 0, recovery_out + recovery_err
+    assert recovery.returncode == 0, recovery.stdout + recovery.stderr
     assert reservations.held_avd(AVD) is None
     assert sum(line.startswith("start ") for line in calls.splitlines()) == 1
 
@@ -131,35 +141,35 @@ def test_unowned_same_avd_process_and_reused_recorded_identity_are_untouched(
     state = install_fake_android(tmp_path, monkeypatch, request_fixture)
     folder, reservations = owned_error_session(tmp_path, monkeypatch)
     request_path = request_file(tmp_path)
-    env = os.environ.copy()
-    unrelated = subprocess.Popen(
-        [sys.executable, str(Path(__file__).parents[1] / "fixtures" / "fake_android_sdk.py"),
-         "emulator", "-avd", AVD, "-port", "5558"],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    marker = state / "running" / "emulator-5558"
-    deadline = time.monotonic() + 10
-    while not marker.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert marker.exists()
+    emulator_args = [
+        sys.executable,
+        str(Path(__file__).parents[1] / "fixtures" / "fake_android_sdk.py"),
+        "emulator",
+        "-avd",
+        AVD,
+        "-port",
+        "5558",
+    ]
+    with capture_command(emulator_args) as unrelated:
+        marker = state / "running" / "emulator-5558"
+        deadline = time.monotonic() + 10
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert marker.exists()
 
-    reservation_path = reservations.reservation_path(AVD)
-    record = json.loads(reservation_path.read_text(encoding="utf-8"))
-    record["emulator"] = {"pid": unrelated.pid, "create_time": 1.0, "marker": AVD}
-    record["serial"] = "emulator-5558"
-    reservation_path.write_text(json.dumps(record), encoding="utf-8")
+        reservation_path = reservations.reservation_path(AVD)
+        record = json.loads(reservation_path.read_text(encoding="utf-8"))
+        record["emulator"] = {"pid": unrelated.process.pid, "create_time": 1.0, "marker": AVD}
+        record["serial"] = "emulator-5558"
+        reservation_path.write_text(json.dumps(record), encoding="utf-8")
 
-    result = recover(folder, request_path)
+        result = recover(folder, request_path)
 
-    assert result.returncode == 4
-    assert json.loads(result.stdout.splitlines()[-1])["reason"] == "occupied"
-    assert unrelated.poll() is None
-    assert marker.exists()
-    assert len(list((state / "running").glob("emulator-*"))) == 1
-    unrelated.terminate()
-    unrelated.wait(timeout=5)
+        assert result.returncode == 4
+        assert json.loads(result.stdout.splitlines()[-1])["reason"] == "occupied"
+        assert unrelated.process.poll() is None
+        assert marker.exists()
+        assert len(list((state / "running").glob("emulator-*"))) == 1
 
 
 def test_interruption_after_launch_and_progress_reuses_the_recorded_emulator(
