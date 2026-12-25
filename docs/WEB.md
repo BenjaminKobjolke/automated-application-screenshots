@@ -78,6 +78,25 @@ The `#t=` media-fragment start accepts seconds, `npt:` seconds, and `mm:ss` or `
 uv run screenshot-tool --config config/ax-suite.local.json --device mobile --full-page
 ```
 
+### Pages with animations
+
+A page can be loaded while its charts are still being drawn, so the screenshot shows bars that are too low. Set `delay_before_capture` on that page to wait a number of seconds after `wait_until` is met:
+
+```json
+{
+  "web": {
+    "base_url": "https://example.test",
+    "pages": [
+      {"name": "instagram-populated", "path": "/__screenshots/instagram/populated", "delay_before_capture": 3}
+    ]
+  }
+}
+```
+
+The default is `0` (no extra wait) and decimals such as `0.5` are accepted. Other pages in the list are not delayed. The same setting works for desktop, `--device mobile` and `--full-page`, and applies once per configured language.
+
+The pause has a fixed length and does not detect when an animation ends, so choose a value longer than the animation. It runs before the page is positioned at an `#id` and does not replace `wait_for_video_frame`, which waits for an actual video frame. It is also separate from `delay_after_change`, which applies only to language switches in desktop applications.
+
 ## WebSocket contract
 
 The browser opens the configured application URL with these query parameters appended to the demo path. Existing query parameters are retained:

@@ -35,6 +35,24 @@ def test_web_only_config_loads_pages_without_demos(tmp_path):
     assert settings.network is None
 
 
+def test_web_page_delay_reaches_the_loaded_page(tmp_path):
+    settings = load_config(
+        write_config(
+            tmp_path,
+            {
+                "output_dir": "shots",
+                "web": {
+                    "base_url": "https://example.test",
+                    "pages": [{"name": "charts", "path": "/charts", "delay_before_capture": 1.5}],
+                },
+            },
+        )
+    )
+
+    assert settings.web is not None
+    assert settings.web.pages[0].delay_before_capture == 1.5
+
+
 def test_web_mode_conflicts_with_launch_mode(tmp_path):
     with pytest.raises(SystemExit, match="exactly one"):
         load_config(

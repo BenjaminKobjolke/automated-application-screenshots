@@ -36,6 +36,7 @@ class WebPage:
     path: str
     wait_until: PageWaitUntil = DEFAULT_PAGE_WAIT_UNTIL
     wait_for_video_frame: bool = False
+    delay_before_capture: float = 0.0
 
 
 @dataclass(frozen=True)

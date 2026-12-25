@@ -6,12 +6,13 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
 
 from . import config
 from .app_logger import AppLogger
 from .demo_common import _clear_stale_stills
 from .web_browser import WebBrowser
-from .web_config import WebDevice, WebSettings
+from .web_config import WebDevice, WebPage, WebSettings
 from .web_fragment import scroll_to_fragment
 from .web_video_frame import wait_for_video_frame
 
@@ -64,27 +65,9 @@ class WebPagesCLI:
                         for target in self._web.pages:
                             requested = _page_url(self._web.base_url, target.path)
                             try:
-                                response = page.goto(requested, wait_until=target.wait_until)
-                                if response is not None and response.status >= 400:
-                                    AppLogger.warning(
-                                        f"Page '{target.name}' returned HTTP {response.status}."
-                                    )
-                                if urlsplit(page.url).path != urlsplit(requested).path:
-                                    AppLogger.warning(
-                                        f"Page '{target.name}' redirected to {page.url}."
-                                    )
-                                fragment = urlsplit(requested).fragment
-                                if fragment and not scroll_to_fragment(page, fragment):
-                                    AppLogger.warning(
-                                        f"Page '{target.name}' has no element for #{fragment}."
-                                    )
-                                if target.wait_for_video_frame:
-                                    wait_for_video_frame(page, fragment)
-                                still = output_dir / f"{target.name}.png"
-                                page.screenshot(
-                                    path=str(still), full_page=self._full_page
+                                self._capture_page(
+                                    page, target, requested, output_dir / f"{target.name}.png"
                                 )
-                                AppLogger.info(f"  {still}")
                             except PlaywrightError as error:
                                 AppLogger.error(f"Unable to capture page '{target.name}': {error}")
                                 failed += 1
@@ -95,6 +78,24 @@ class WebPagesCLI:
             return 1
         AppLogger.info(f"Web pages complete: {total - failed}/{total} succeeded")
         return 0 if failed == 0 else 1
+
+    def _capture_page(self, page: Page, target: WebPage, requested: str, still: Path) -> None:
+        """Open one page, wait until it is ready, and save its screenshot."""
+        response = page.goto(requested, wait_until=target.wait_until)
+        if response is not None and response.status >= 400:
+            AppLogger.warning(f"Page '{target.name}' returned HTTP {response.status}.")
+        if urlsplit(page.url).path != urlsplit(requested).path:
+            AppLogger.warning(f"Page '{target.name}' redirected to {page.url}.")
+        if target.delay_before_capture > 0:
+            # Playwright's own wait keeps page timers and animations running, unlike time.sleep.
+            page.wait_for_timeout(target.delay_before_capture * 1000)
+        fragment = urlsplit(requested).fragment
+        if fragment and not scroll_to_fragment(page, fragment):
+            AppLogger.warning(f"Page '{target.name}' has no element for #{fragment}.")
+        if target.wait_for_video_frame:
+            wait_for_video_frame(page, fragment)
+        page.screenshot(path=str(still), full_page=self._full_page)
+        AppLogger.info(f"  {still}")
 
 
 def _page_url(base_url: str, path: str) -> str:

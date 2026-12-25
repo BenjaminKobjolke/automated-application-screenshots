@@ -1,5 +1,6 @@
 """Typed and validated settings for web screenshot targets."""
 
+import math
 from pathlib import Path
 from typing import Any, NoReturn, get_args
 from urllib.parse import urlsplit
@@ -66,6 +67,18 @@ def _parse_login_header(config_path: Path, raw: Any) -> LoginHeader | None:
     return LoginHeader(name=name, value=value)
 
 
+def _parse_delay(config_path: Path, raw: Any, label: str) -> float:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        try:
+            seconds = float(raw)
+        except OverflowError:  # a huge JSON integer
+            seconds = math.inf
+        # The browser takes milliseconds, so the converted value must stay finite too.
+        if seconds >= 0 and math.isfinite(seconds * 1000):
+            return seconds
+    _fail(config_path, f"{label} must be a finite, non-negative number of seconds")
+
+
 def _parse_pages(config_path: Path, raw: Any) -> tuple[WebPage, ...]:
     if not isinstance(raw, list):
         _fail(config_path, "web.pages must be a list")
@@ -76,7 +89,7 @@ def _parse_pages(config_path: Path, raw: Any) -> tuple[WebPage, ...]:
             config_path,
             item,
             f"web.pages[{index}]",
-            {"name", "path", "wait_until", "wait_for_video_frame"},
+            {"name", "path", "wait_until", "wait_for_video_frame", "delay_before_capture"},
         )
         name, path = page.get("name"), page.get("path")
         wait_until = page.get("wait_until", DEFAULT_PAGE_WAIT_UNTIL)
@@ -105,6 +118,11 @@ def _parse_pages(config_path: Path, raw: Any) -> tuple[WebPage, ...]:
                 path=path,
                 wait_until=wait_until,
                 wait_for_video_frame=wait_for_video_frame,
+                delay_before_capture=_parse_delay(
+                    config_path,
+                    page.get("delay_before_capture", 0.0),
+                    f"web.pages[{index}].delay_before_capture",
+                ),
             )
         )
     return tuple(pages)
