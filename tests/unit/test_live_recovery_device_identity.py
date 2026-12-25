@@ -88,8 +88,14 @@ def test_adb_inventory_ignores_readable_physical_devices():
 
 
 class _ListedProcess:
-    def __init__(self, name, cmdline):
-        self.info = {"pid": 42, "create_time": 1.0, "name": name, "cmdline": cmdline}
+    def __init__(self, name, cmdline, create_time=1.0):
+        self.info = {"pid": 42, "name": name, "cmdline": cmdline}
+        self._create_time = create_time
+
+    def create_time(self):
+        if isinstance(self._create_time, Exception):
+            raise self._create_time
+        return self._create_time
 
 
 def test_process_scan_refuses_an_emulator_whose_command_line_is_unreadable(
@@ -116,3 +122,44 @@ def test_process_scan_excludes_unreadable_processes_that_are_not_emulators(
     )
 
     assert avd_processes("Pixel_9_Isolated") == [ProcessIdentity(42, 1.0, "Pixel_9_Isolated")]
+
+
+def test_process_scan_reads_start_times_only_for_the_matching_emulator(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Windows needs ~30 ms per foreign process for this value, which added seconds to every scan.
+    requested: list[str] = []
+    unread = AssertionError("start time of an unrelated process was read")
+
+    def listed(attrs):
+        requested.extend(attrs)
+        return [
+            _ListedProcess("csrss.exe", None, unread),
+            _ListedProcess("emulator.exe", ["emulator", "-avd", "Other_AVD"], unread),
+            _ListedProcess("emulator.exe", ["emulator", "-avd", "Pixel_9_Isolated"]),
+        ]
+
+    monkeypatch.setattr(psutil, "process_iter", listed)
+
+    assert avd_processes("Pixel_9_Isolated") == [ProcessIdentity(42, 1.0, "Pixel_9_Isolated")]
+    assert "create_time" not in requested
+
+
+def test_process_scan_skips_a_matching_emulator_that_exited_during_the_scan(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    gone = _ListedProcess("emulator.exe", ["emulator", "-avd", "Pixel_9_Isolated"], psutil.NoSuchProcess(42))
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: [gone])
+
+    assert avd_processes("Pixel_9_Isolated") == []
+
+
+@pytest.mark.parametrize("error", [psutil.AccessDenied(42), psutil.ZombieProcess(42)])
+def test_process_scan_refuses_a_matching_emulator_whose_start_time_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch, error: psutil.Error
+):
+    listed = _ListedProcess("emulator.exe", ["emulator", "-avd", "Pixel_9_Isolated"], error)
+    monkeypatch.setattr(psutil, "process_iter", lambda _attrs: [listed])
+
+    with pytest.raises(LiveError, match="process inventory is unreadable"):
+        avd_processes("Pixel_9_Isolated")

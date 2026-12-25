@@ -92,16 +92,10 @@ def avd_processes(avd: str) -> list[ProcessIdentity]:
     """Find every readable emulator process for an AVD; unreadable inventory fails closed."""
     identities: list[ProcessIdentity] = []
     try:
-        for process in psutil.process_iter(["pid", "create_time", "name", "cmdline"]):
-            try:
-                command = process.info["cmdline"]
-                created = process.info["create_time"]
-                pid = process.info["pid"]
-                name = process.info["name"]
-            except (psutil.AccessDenied, psutil.ZombieProcess) as error:
-                raise LiveError("recovery process inventory is unreadable") from error
-            except psutil.NoSuchProcess:
-                continue
+        # create_time is left out: Windows needs ~30 ms for each process of another user.
+        for process in psutil.process_iter(["pid", "name", "cmdline"]):
+            command = process.info["cmdline"]
+            name = process.info["name"]
             # process_iter reports a denied cmdline as None instead of raising.
             if command is None and (name is None or _may_be_emulator(name)):
                 raise LiveError("recovery process inventory is unreadable")
@@ -109,9 +103,13 @@ def avd_processes(avd: str) -> list[ProcessIdentity]:
                 continue
             index = command.index("-avd")
             if index + 1 < len(command) and command[index + 1] == avd:
-                if pid is None or created is None:
-                    raise LiveError("recovery process inventory is unreadable")
-                identities.append(ProcessIdentity(pid, created, avd))
+                try:
+                    created = process.create_time()
+                except psutil.ZombieProcess:
+                    raise  # a NoSuchProcess subclass, but its evidence is unreadable, not absent
+                except psutil.NoSuchProcess:
+                    continue
+                identities.append(ProcessIdentity(process.info["pid"], created, avd))
     except psutil.Error as error:
         raise LiveError("recovery process inventory is unreadable") from error
     return identities
