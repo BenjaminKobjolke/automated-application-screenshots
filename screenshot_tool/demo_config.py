@@ -10,6 +10,7 @@ from .config_models import (
     Subtitle,
     VerifyCheck,
 )
+from .recorder_config import _parse_recorder
 
 _VALID_FORMATS = ("gif", "mp4", "png")
 _SCALE_KEY = "scale_to_window_size"
@@ -142,6 +143,7 @@ def _parse_demo(
         isinstance(s, dict) and isinstance(s.get("type"), str) for s in raw_steps
     ):
         _fail(config_path, f"demo '{data['name']}' steps must be a list of objects with a 'type'")
+    recorder, audio = _parse_recorder(config_path, data)
     crop = (
         max(0, int(raw_crop.get("top", 0))),
         max(0, int(raw_crop.get("right", 0))),
@@ -174,4 +176,6 @@ def _parse_demo(
         pixel_ratio=float(data.get("pixel_ratio", DEFAULT_PIXEL_RATIO)),
         path=data.get("path", "/"),
         steps=tuple(raw_steps),
+        recorder=recorder,
+        audio=audio,
     )

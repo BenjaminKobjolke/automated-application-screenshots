@@ -13,6 +13,7 @@ from .demo_config import (
     _parse_min_size,
     _parse_scale_flag,
 )
+from .recorder_config import _check_ffmpeg_demos
 
 
 def _parse_network(config_path: Path, data: dict) -> NetworkSettings:
@@ -43,6 +44,7 @@ def _parse_demo_section(
         _parse_demo(config_path, demo, scale_default, min_size_default)
         for demo in data["demos"]
     )
+    _check_ffmpeg_demos(config_path, demos, launch_mode=modes[0] == "launch")
     if modes[0] == "web":
         if any(demo.min_capture_size is not None for demo in demos):
             _fail(config_path, f"{_MIN_SIZE_KEY} is only supported for launch demos")

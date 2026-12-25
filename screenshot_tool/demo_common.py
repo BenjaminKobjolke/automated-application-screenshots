@@ -16,6 +16,8 @@ from .config import DemoSpec
 
 EVENT_TIMEOUT_S = 60.0
 DEMO_CAP_S = 300.0
+# Kept recording after demo_ended, so the final state is in the take.
+TAIL_S = 0.5
 
 RunDemo = Callable[[DemoSpec, "str | None"], bool]
 

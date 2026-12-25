@@ -30,6 +30,9 @@ gdi32 = ctypes.windll.gdi32
 
 # PrintWindow flag: render through DWM, so it works while the desktop is locked.
 PW_RENDERFULLCONTENT = 2
+# PrintWindow flag: only the client area, painted by the window itself. Needs no
+# compositor frame, so it stays fast while the desktop is locked.
+PW_CLIENTONLY = 1
 GW_HWNDPREV = 3
 user32.GetWindow.restype = wintypes.HWND
 user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
@@ -54,6 +57,7 @@ user32.GetWindowDC.restype = wintypes.HDC
 user32.GetWindowDC.argtypes = [wintypes.HWND]
 user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 gdi32.CreateCompatibleDC.restype = wintypes.HDC
 gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
 gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP

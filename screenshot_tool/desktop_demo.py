@@ -6,9 +6,10 @@ from pathlib import Path
 
 import psutil
 
+from . import window_recorder
 from .app_logger import AppLogger
 from .config import DemoSpec
-from .demo_common import ACCEPT_TIMEOUT_S, DEMO_CAP_S, EVENT_TIMEOUT_S
+from .demo_common import ACCEPT_TIMEOUT_S, DEMO_CAP_S, EVENT_TIMEOUT_S, TAIL_S, _run_verify
 from .demo_server import DemoServer
 from .exporter import export_gif, export_mp4
 from .image_fit import fit_within, size_shortfall
@@ -96,6 +97,33 @@ def _event_loop(server: DemoServer, proc: subprocess.Popen, recorder: Recorder) 
         elif event.event == "demo_ended":
             AppLogger.info("Demo ended.")
             return True
+
+
+def _stream_demo(
+    demo: DemoSpec,
+    language: str | None,
+    server: DemoServer,
+    proc: subprocess.Popen[bytes],
+    recorder: Recorder,
+) -> bool:
+    """Run a demo whose video ffmpeg streams to disk (``recorder: "ffmpeg"``).
+
+    The frame thread of ``recorder`` stays off, so stills fall back to one-off
+    captures in the event loop.
+    """
+    screen = window_recorder.WindowRecorder(
+        recorder.hwnd, demo.fps, recorder.stills_dir / "demo.mp4", demo.audio
+    )
+    if not screen.start():
+        return False
+    try:
+        ok = _event_loop(server, proc, recorder)
+        if ok:
+            time.sleep(TAIL_S)  # keep the final state in the recording
+        recorded = screen.finish()
+        return ok and recorded and not recorder.size_errors and _run_verify(demo, language)
+    finally:
+        screen.abort()  # reaps ffmpeg when the event loop raised
 
 
 def _export(demo: DemoSpec, recorder: Recorder, out_dir: Path) -> bool:
