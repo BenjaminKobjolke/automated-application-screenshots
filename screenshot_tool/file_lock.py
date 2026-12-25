@@ -20,9 +20,8 @@ def file_lock(path: Path, timeout: float = 5.0, poll_interval: float = 0.05) -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a+b")
     try:
-        if os.fstat(handle.fileno()).st_size == 0:
-            handle.write(b"\0")
-            handle.flush()
+        # Never write first: both systems can lock an empty file (Windows locks bytes past the
+        # end), while writing byte zero fails when another process already holds it.
         deadline = time.monotonic() + timeout
         while True:
             try:
