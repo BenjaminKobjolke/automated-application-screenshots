@@ -91,8 +91,15 @@ def main() -> int:
     if args.live or args.live_start:
         AppLogger.configure(stream=sys.stderr)
 
+    return _run_with_idle_alerts(args, live_settings)
+
+
+def _run_with_idle_alerts(args: argparse.Namespace, live_settings: LiveSettings | None) -> int:
+    """Run the command between the start warning and the end alert of the idle guard."""
     guard = _idle_guard()
-    shows = guard is not None and guard.shows_windows(
+    if guard is None:
+        return _run(args, live_settings)
+    shows = guard.shows_windows(
         list_mode=args.list,
         demo=bool(args.demo),
         compose=bool(args.compose),
@@ -102,13 +109,12 @@ def main() -> int:
         network_settings=config.settings.network,
     )
     if shows:
-        assert guard is not None
         guard.close_leftover_alerts()
-    warned = not args.skip_idle_check and shows and guard is not None and guard.warn_if_active()
+    warned = not args.skip_idle_check and shows and guard.warn_if_active()
     try:
         return _run(args, live_settings)
     finally:
-        if warned and guard is not None and args.live_start is None:
+        if warned and args.live_start is None:
             guard.notify_done()
 
 

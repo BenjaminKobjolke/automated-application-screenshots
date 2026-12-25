@@ -61,7 +61,8 @@ def parse_avd_name_reply(stdout: str) -> str | None:
     lines = [line.strip() for line in stdout.splitlines() if line.strip()]
     if lines and lines[-1] == "OK":
         lines.pop()
-    if len(lines) != 1 or lines[0] == "OK" or lines[0].startswith("KO:"):
+    no_single_name = len(lines) != 1 or lines[0] == "OK" or lines[0].startswith("KO:")
+    if no_single_name:
         return None
     return lines[0]
 

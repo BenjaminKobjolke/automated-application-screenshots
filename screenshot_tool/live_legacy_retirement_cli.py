@@ -16,11 +16,8 @@ from pathlib import Path
 from typing import TextIO
 
 from screenshot_tool.live_acquisition_store import AcquisitionStore
-from screenshot_tool.live_legacy_retirement import (
-    RECEIPT_CONTRACT,
-    LegacyRetirementCoordinator,
-    RetirementSource,
-)
+from screenshot_tool.live_legacy_retirement import LegacyRetirementCoordinator, RetirementSource
+from screenshot_tool.live_legacy_retirement_receipt import RECEIPT_CONTRACT
 from screenshot_tool.live_legacy_retirement_source import LegacyRetirementSource
 from screenshot_tool.live_legacy_retirement_types import LegacyRetirementCommand
 from screenshot_tool.live_ownership import OWNER_ENV

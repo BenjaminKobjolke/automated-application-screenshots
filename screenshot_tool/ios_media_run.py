@@ -101,7 +101,8 @@ def utc_now() -> str:
 
 def run_dir(output_root: Path, run_id: str) -> Path:
     """Directory of ``run_id`` under ``output_root``."""
-    if not run_id or "/" in run_id or "\\" in run_id or run_id.startswith("."):
+    unsafe_name = not run_id or "/" in run_id or "\\" in run_id or run_id.startswith(".")
+    if unsafe_name:
         raise RunError(f"invalid run id {run_id!r}")
     return output_root / RUNS_DIR / run_id
 

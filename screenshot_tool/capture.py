@@ -37,7 +37,8 @@ def _print_pixels(hwnd: int, size: tuple[int, int], flags: int) -> ctypes.Array[
         if not user32.PrintWindow(hwnd, memory_dc, flags):
             return None
         pixels = ctypes.create_string_buffer(width * height * 4)
-        gdi32.GetBitmapBits(bitmap, len(pixels), pixels)
+        if gdi32.GetBitmapBits(bitmap, len(pixels), pixels) != len(pixels):
+            return None
         return pixels
     finally:
         gdi32.DeleteObject(bitmap)

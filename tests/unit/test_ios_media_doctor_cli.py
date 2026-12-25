@@ -1,13 +1,16 @@
 """Read-only doctor checks and the screenshot-ios-media command line."""
 
+import errno
 import plistlib
 import socket
 from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
 from fake_simctl import PRO_UDID, RUNTIME, device
-from ios_media_helpers import Harness, profile_data
+from ios_media_helpers import Harness
 
-from screenshot_tool import ios_media_cli
+from screenshot_tool import ios_media_cli, ios_media_doctor
 from screenshot_tool.ios_media_doctor import run_doctor
 from screenshot_tool.ios_simulator import SimulatorInventory
 
@@ -17,19 +20,43 @@ def _checks(harness: Harness, **kwargs) -> dict:
     return {check.name: check for check in checks}
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+@pytest.fixture(autouse=True)
+def doctor_socket(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    probe = Mock(spec=socket.socket)
+    socket_module = Mock(
+        spec=socket,
+        socket=Mock(spec=socket.socket, return_value=probe),
+        AF_INET=socket.AF_INET,
+        SOCK_STREAM=socket.SOCK_STREAM,
+    )
+    monkeypatch.setattr(ios_media_doctor, "socket", socket_module)
+    return probe
 
 
-def test_doctor_passes_on_a_ready_mac_and_changes_nothing(tmp_path: Path):
-    # A free port: the real one may be held by a batch running on this host.
-    harness = Harness(tmp_path, profile_data(port=_free_port()))
+@pytest.mark.parametrize(
+    ("bind_error", "port_ok", "detail"),
+    [
+        (None, True, "is free"),
+        (OSError(errno.EADDRINUSE, "address already in use"), False, "is in use"),
+    ],
+)
+def test_doctor_checks_port_and_leaves_ready_mac_untouched(
+    tmp_path: Path,
+    doctor_socket: Mock,
+    bind_error: OSError | None,
+    port_ok: bool,
+    detail: str,
+) -> None:
+    harness = Harness(tmp_path)
+    doctor_socket.bind.side_effect = bind_error
 
     checks = _checks(harness, which=lambda name: f"/usr/bin/{name}", platform="darwin")
 
-    assert all(check.ok for check in checks.values()), checks
+    assert checks["port"].ok is port_ok
+    assert detail in checks["port"].detail
+    assert all(check.ok for name, check in checks.items() if name != "port"), checks
+    doctor_socket.bind.assert_called_once_with(("127.0.0.1", harness.profile().port))
+    doctor_socket.close.assert_called_once_with()
     assert "simulator build" in checks["app bundle"].detail
     assert {call[0] for call in harness.simctl.calls} == {"list"}
 

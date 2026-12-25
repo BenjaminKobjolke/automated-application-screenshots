@@ -7,12 +7,54 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryFile
+from typing import TextIO
 
 import psutil
 
+from screenshot_tool.process_tree import kill_process_tree
+
 ROOT = Path(__file__).parents[2]
 FAKE_DAEMON = ROOT / "tests" / "fixtures" / "fake_flutter_daemon.py"
+
+
+@dataclass(frozen=True)
+class CapturedCommand:
+    """Wait for a test command's own exit and collect its captured output."""
+
+    process: subprocess.Popen[bytes]
+    stdout: TextIO
+    stderr: TextIO
+
+    def result(self, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+        returncode = self.process.wait(timeout=timeout)
+        self.stdout.seek(0)
+        self.stderr.seek(0)
+        return subprocess.CompletedProcess(
+            self.process.args, returncode, self.stdout.read(), self.stderr.read()
+        )
+
+
+@contextmanager
+def capture_command(
+    args: list[str], *, env: Mapping[str, str] | None = None
+) -> Iterator[CapturedCommand]:
+    """Capture into files so descendants cannot hold a pipe read open past a timeout."""
+    with (
+        TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as stdout,
+        TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as stderr,
+    ):
+        process = subprocess.Popen(args, cwd=ROOT, env=env, stdout=stdout, stderr=stderr)
+        try:
+            yield CapturedCommand(process, stdout, stderr)
+        finally:
+            if process.poll() is None:
+                kill_process_tree(process.pid)
+                process.wait(timeout=5)
 
 
 def available_port() -> int:
@@ -46,14 +88,11 @@ def write_config(
     return config
 
 
-def call(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "screenshot_tool.main", *args],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+def call(
+    *args: str, timeout: int = 120, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    with capture_command([sys.executable, "-m", "screenshot_tool.main", *args], env=env) as command:
+        return command.result(timeout)
 
 
 def start(config: Path, folder: Path, *extra: str) -> dict[str, object]:

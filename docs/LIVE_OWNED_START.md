@@ -136,11 +136,22 @@ not proof that resources are gone.
 For this authorized case, supported source evidence must describe schema version 1, the exact
 owner, App generation, slot, folder and AVD above, journal state `error`, a null unknown upstream
 handle and an empty acquired-resource list. The request's journal digest is over the exact
-journal bytes, not normalized JSON. The provider re-reads both snapshots under its lifecycle
-lock, rejects owner markers, recovery sidecars, reservations, a live session PID, matching ADB
-devices or same-AVD processes, and repeats the probes before recording the receipt. Any unreadable
-or ambiguous inventory, changed snapshot or folder identity is a refusal. These checks do not
-authorize another tuple or allow the provider to infer a missing generation.
+journal bytes, not normalized JSON. After authorization, the provider makes a read-only
+preliminary check before taking the lifecycle or receipt lock. If that check fails, the provider
+refuses without writing a receipt or removing metadata. Preliminary evidence alone gives the
+provider no authority to retire the session.
+
+With both locks held, the provider reads the current receipt and repeats the full evidence
+collection. It rechecks both snapshots and the folder identity, and rejects owner markers, recovery
+sidecars, reservations, a live session PID, matching ADB devices, or same-AVD processes. An
+unreadable or ambiguous inventory is a refusal. To prepare a new receipt, the provider requires
+the metadata to be present and the evidence to match the preliminary observation. A retry uses
+the saved receipt and the fresh evidence collected under both locks. The locks stay held through
+receipt writes and any metadata removal.
+
+A slow final scan can still consume the existing five-second wait budget for owned start.
+Repeated race tests under load measure whether moving the first scan outside the locks is
+enough.
 
 ```powershell
 $env:TICKETS_SHARED_DRIVER_OWNER = "4ffc5552d0d74cc2a2114636ceab398d"

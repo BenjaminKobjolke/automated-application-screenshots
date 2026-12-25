@@ -1,14 +1,16 @@
 """A desktop demo recorded by ffmpeg: what the run starts, passes on and cleans up."""
 
 import json
+import subprocess
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
 from screenshot_tool import config
 from screenshot_tool import demo_cli as demo_cli_module
 from screenshot_tool.demo_cli import DemoCLI
+from screenshot_tool.demo_server import DemoServer
 
 # Drives the desktop-launch path with its Win32 parts faked.
 pytestmark = pytest.mark.usefixtures("pretend_windows_host")
@@ -39,16 +41,17 @@ def test_ffmpeg_demo_streams_the_window_and_hands_the_steps_to_the_app(tmp_path,
     config.load_config(path)
 
     launched: dict[str, object] = {}
+    app = MagicMock(spec=subprocess.Popen)
 
     def popen(cmd, **_kwargs):
         steps_file = cmd[cmd.index("--automation-demo-steps") + 1]
         launched["steps_file"] = steps_file
         with open(steps_file, encoding="utf-8") as handle:
             launched["steps"] = json.load(handle)
-        return MagicMock()
+        return app
 
     monkeypatch.setattr(demo_cli_module.subprocess, "Popen", popen)
-    monkeypatch.setattr(demo_cli_module, "DemoServer", lambda: MagicMock(port=1))
+    monkeypatch.setattr(demo_cli_module, "DemoServer", lambda: MagicMock(spec=DemoServer, port=1))
     monkeypatch.setattr(demo_cli_module.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(desktop_demo, "_accept_connection", lambda *_args: True)
     monkeypatch.setattr(desktop_demo, "_wait_for_started_hwnd", lambda *_args: 5)
@@ -60,13 +63,13 @@ def test_ffmpeg_demo_streams_the_window_and_hands_the_steps_to_the_app(tmp_path,
         (WindowStacking, ("set_topmost", "minimize_all")),
     ):
         for name in names:
-            monkeypatch.setattr(owner, name, MagicMock())
-    frame_thread = MagicMock()
+            monkeypatch.setattr(owner, name, create_autospec(getattr(owner, name)))
+    frame_thread = create_autospec(Recorder.start)
     monkeypatch.setattr(Recorder, "start", frame_thread)
     screen = MagicMock(spec=window_recorder.WindowRecorder)
     screen.start.return_value = True
     screen.finish.return_value = True
-    make_screen = MagicMock(return_value=screen)
+    make_screen = create_autospec(window_recorder.WindowRecorder, return_value=screen)
     monkeypatch.setattr(window_recorder, "WindowRecorder", make_screen)
 
     assert DemoCLI()._run_demo(config.settings.demos[0]) is True

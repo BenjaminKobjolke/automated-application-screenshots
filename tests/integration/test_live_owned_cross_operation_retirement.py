@@ -26,7 +26,8 @@ from live_cross_operation_helpers import (
     race_avd,
     reply_of,
 )
-from live_detached_helpers import ROOT, available_port, write_config
+from live_detached_helpers import ROOT, write_config
+from unused_ports import _automatic_tcp_ranges, checked_unused_port_pair
 
 from screenshot_tool import live_legacy_retirement_types as legacy
 
@@ -50,7 +51,9 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fi
 def _legacy_folder(tmp_path: Path) -> tuple[Path, bytes]:
     folder = tmp_path / "legacy-session"
     folder.mkdir()
-    metadata = json.dumps({"port": available_port(), "token": "t", "pid": 999_999, "reply_timeout": 5.0})
+    # Retirement probes the recorded port and its successor, so both need to stay unused.
+    port = checked_unused_port_pair()
+    metadata = json.dumps({"port": port, "token": "t", "pid": 999_999, "reply_timeout": 5.0})
     (folder / "shared-session.json").write_bytes(JOURNAL)
     (folder / "live-session.json").write_text(metadata + "\n", encoding="utf-8")
     (folder / "unrelated.txt").write_text("keep", encoding="utf-8")
@@ -80,6 +83,16 @@ def _retire(folder: Path, request: Path, avd: str) -> subprocess.CompletedProces
         cwd=ROOT, env=driver_env(legacy.LEGACY_OWNER, RACE_LEGACY_FOLDER=str(folder.resolve()), RACE_LEGACY_AVD=avd),
         capture_output=True, text=True, timeout=60,
     )
+
+
+def test_stale_metadata_ports_are_outside_automatic_tcp_ranges(tmp_path: Path) -> None:
+    folder, _ = _legacy_folder(tmp_path)
+    port = json.loads((folder / "live-session.json").read_bytes())["port"]
+
+    assert 1024 <= port < 65535
+    for automatic_ports in _automatic_tcp_ranges():
+        assert port not in automatic_ports
+        assert port + 1 not in automatic_ports
 
 
 def test_concurrent_start_and_legacy_retirement_never_retire_a_live_session(

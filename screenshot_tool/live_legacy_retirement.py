@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from screenshot_tool.file_lock import file_lock
 from screenshot_tool.live_acquisition_store import AcquisitionStore
+from screenshot_tool.live_legacy_retirement_receipt import (
+    STAGE_PREPARED,
+    STAGE_RETIRED,
+    LegacyRetirementReceipt,
+    read_receipt,
+    write_receipt,
+)
 from screenshot_tool.live_legacy_retirement_source import SourceObservation
 from screenshot_tool.live_legacy_retirement_types import (
     LegacyRetirementEvidence,
@@ -20,32 +25,8 @@ from screenshot_tool.live_legacy_retirement_types import (
 )
 from screenshot_tool.live_reservations import ReservationStore
 
-RECEIPT_CONTRACT = "legacy_owned_retirement"
 ACTION_RETIRED = "retired"
 ACTION_ALREADY_RETIRED = "already_retired"
-_STAGE_PREPARED = "prepared"
-_STAGE_RETIRED = "retired"
-
-
-@dataclass(frozen=True)
-class LegacyRetirementReceipt:
-    """Evidence usable only by the legacy retirement adapter contract, never as a generation handle."""
-
-    schema_version: int
-    request_digest: str
-    evidence_digest: str
-    owner: str
-    app_generation: str
-    slot: int
-    folder: str
-    avd: str
-    authorization: str
-    folder_device: int
-    folder_inode: int
-    journal_sha256: str
-    provider_metadata_sha256: str
-    contract: str = RECEIPT_CONTRACT
-    upstream_generation: None = None
 
 
 @dataclass(frozen=True)
@@ -81,28 +62,28 @@ class LegacyRetirementCoordinator:
         """Persist the receipt before removing metadata; only the same receipt may finish a retry."""
         if not request.is_authorized():
             raise ValueError("legacy_authorization_refused")  # before any lock, probe or read
+        preliminary_digest = _observation_digest(_validated(request, source))
         request_digest = _digest(request.model_dump(mode="json"))
         path = self.directory / f"retirement-{request_digest}.json"
         # The shared lifecycle lock also serializes owned starts and recovery for every AVD.
         with self.reservations.owned_cleanup_lock(), file_lock(path.with_suffix(".lock")):
+            existing = read_receipt(path)
             observed = _validated(request, source)
             evidence_digest = _observation_digest(observed)
-            existing = _read_receipt(path)
             if existing is not None:
                 return _resume(existing, path, request_digest, evidence_digest, observed, source)
             if not observed.provider_present:
                 raise ValueError("legacy_metadata_absent")
-            # Recheck every identity immediately before committing proof.
-            if _observation_digest(_validated(request, source)) != evidence_digest:
+            if evidence_digest != preliminary_digest:
                 raise ValueError("legacy_snapshot_changed")
             receipt = _receipt(request, request_digest, evidence_digest, observed)
-            _write_receipt(path, receipt, stage=_STAGE_PREPARED)
+            write_receipt(path, receipt, stage=STAGE_PREPARED)
             if interrupt_after == "receipt":
                 raise RuntimeError("injected_interruption")
             source.retire_metadata()
             if interrupt_after == "metadata":
                 raise RuntimeError("injected_interruption")
-            _write_receipt(path, receipt, stage=_STAGE_RETIRED)
+            write_receipt(path, receipt, stage=STAGE_RETIRED)
             return LegacyRetirementResult(receipt, ACTION_RETIRED)
 
 
@@ -123,12 +104,12 @@ def _resume(
     receipt, stage = existing
     if receipt.request_digest != request_digest or receipt.evidence_digest != evidence_digest:
         raise ValueError("legacy_receipt_stale")
-    if stage == _STAGE_RETIRED:
+    if stage == STAGE_RETIRED:
         if observed.provider_present:
             raise ValueError("legacy_receipt_stale")
         return LegacyRetirementResult(receipt, ACTION_ALREADY_RETIRED)
     source.retire_metadata()
-    _write_receipt(path, receipt, stage=_STAGE_RETIRED)
+    write_receipt(path, receipt, stage=STAGE_RETIRED)
     return LegacyRetirementResult(receipt, ACTION_RETIRED)
 
 
@@ -177,41 +158,3 @@ def _evidence_data(evidence: LegacyRetirementEvidence) -> dict[str, object]:
         "corrupt_evidence": evidence.corrupt_evidence,
         "upstream_generation": evidence.upstream_generation,
     }
-
-
-def _write_receipt(path: Path, receipt: LegacyRetirementReceipt, *, stage: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = {**receipt.__dict__, "stage": stage}
-    descriptor, name = tempfile.mkstemp(prefix="legacy-retirement-", suffix=".tmp", dir=path.parent)
-    temporary = Path(name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _read_receipt(path: Path) -> tuple[LegacyRetirementReceipt, str] | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError, TypeError) as error:
-        raise ValueError("legacy_receipt_corrupt") from error
-    try:
-        stage = data.pop("stage")
-        receipt = LegacyRetirementReceipt(**data)
-        valid = (
-            receipt.schema_version == 1
-            and receipt.contract == RECEIPT_CONTRACT
-            and receipt.upstream_generation is None
-            and stage in {_STAGE_PREPARED, _STAGE_RETIRED}
-        )
-    except (AttributeError, KeyError, TypeError) as error:
-        raise ValueError("legacy_receipt_incomplete") from error
-    if not valid:
-        raise ValueError("legacy_receipt_incomplete")
-    return receipt, stage

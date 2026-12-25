@@ -122,9 +122,10 @@ def _same_type(actual: str, expected: str) -> bool:
 
 def _write_holder(path: Path, holder: str) -> None:
     with path.open("r+b", buffering=0) as handle:
-        handle.truncate(HOLDER_OFFSET)
+        # Truncate last: growing an empty file would write the locked first byte on Windows.
         handle.seek(HOLDER_OFFSET)
         handle.write(holder.encode())
+        handle.truncate()
 
 
 def _read_holder(path: Path) -> str:

@@ -1,8 +1,8 @@
 """Fresh read-only source observations and exact stale-metadata removal for legacy retirement.
 
-Every method runs under the coordinator's lifecycle lock. Observations never delete anything;
-only `retire_metadata` removes the one provider session file, and only while its bytes still
-match the digest the adapter pinned.
+The coordinator calls `collect` for a read-only preliminary observation, then again with
+the lifecycle and receipt locks held. It calls `retire_metadata` under both locks, where
+removal requires the provider file's bytes to match the digest the adapter pinned.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from screenshot_tool.android_emulator_runtime import adb_device_states
 from screenshot_tool.android_sdk import find_sdk_program
 from screenshot_tool.live_acquisition_types import FolderInstance
 from screenshot_tool.live_legacy_retirement_proof import AbsenceInventory, LegacyAbsenceProbe
+from screenshot_tool.live_legacy_retirement_servers import folder_server_processes
 from screenshot_tool.live_legacy_retirement_types import (
     LegacyRetirementCommand,
     LegacyRetirementEvidence,
@@ -35,8 +36,6 @@ JOURNAL_NAME = "shared-session.json"
 PROVIDER_METADATA_NAME = "live-session.json"
 _TOMBSTONE_SUFFIX = ".retiring"
 _LOCAL_HOST = "127.0.0.1"
-# The detached server runs as `python -m screenshot_tool.live_detached --serve <folder>`.
-_SERVE_FLAG = "--serve"
 
 
 @dataclass(frozen=True)
@@ -60,32 +59,6 @@ class SourceObservation:
 def _adb_devices() -> Mapping[str, str]:
     adb = find_sdk_program("adb", "platform-tools", os.environ)
     return adb_device_states(subprocess, adb)  # type: ignore[arg-type]
-
-
-def folder_server_processes(folder: Path) -> list[ProcessIdentity]:
-    """Find every live-session server whose command line serves `folder`."""
-    target = _normalized(folder)
-    identities: list[ProcessIdentity] = []
-    try:
-        for process in psutil.process_iter(["pid", "create_time", "cmdline"]):
-            command, created = process.info["cmdline"], process.info["create_time"]
-            # shortcut: an unreadable command line (elevated or foreign process) is skipped, since
-            # unrelated elevated Python processes would otherwise block every retirement; servers
-            # this tool starts run as the caller and stay readable. Upgrade if servers run elevated.
-            if not command or _SERVE_FLAG not in command:
-                continue
-            index = command.index(_SERVE_FLAG)
-            if index + 1 < len(command) and _normalized(Path(command[index + 1])) == target:
-                if created is None:
-                    raise LiveError("legacy resource inventory is incomplete")
-                identities.append(ProcessIdentity(process.info["pid"], created, _SERVE_FLAG))
-    except psutil.Error as error:
-        raise LiveError("legacy resource inventory is incomplete") from error
-    return identities
-
-
-def _normalized(path: Path) -> str:
-    return os.path.normcase(os.path.realpath(path))
 
 
 @dataclass

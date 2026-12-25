@@ -8,6 +8,7 @@ import socket
 import threading
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -178,14 +179,18 @@ def test_send_line_refuses_session_changed_after_owned_identity_check(
         )
 
 
-def test_send_line_to_closed_port_raises_session_gone(tmp_path: Path) -> None:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = int(listener.getsockname()[1])
-    SessionFile(port, "secret", 1234, 0.1).write(tmp_path)
+def test_send_line_to_closed_port_raises_session_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = SessionFile(43210, "secret", 1234, 0.1)
+    session.write(tmp_path)
+    refused = Mock(spec=socket.create_connection, side_effect=ConnectionRefusedError)
+    monkeypatch.setattr("screenshot_tool.live_control.socket.create_connection", refused)
 
     with pytest.raises(SessionGone, match="not running"):
         send_line(tmp_path, '{"command":"stop"}')
+
+    refused.assert_called_once_with(("127.0.0.1", session.port), timeout=ANY)
 
 
 class _FakeCLI:

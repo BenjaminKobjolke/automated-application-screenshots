@@ -131,7 +131,10 @@ class WindowRecorder:
             AppLogger.error(f"ffmpeg did not finish within {STOP_TIMEOUT_S:.0f}s; killed it.")
             return self._discard()
         tail = "\n".join(stderr.decode("utf-8", "replace").strip().splitlines()[-12:])
-        if proc.returncode or not self._partial.is_file() or not self._partial.stat().st_size:
+        failed = (
+            proc.returncode or not self._partial.is_file() or not self._partial.stat().st_size
+        )
+        if failed:
             AppLogger.error(f"ffmpeg recording failed ({proc.returncode}):\n{tail}")
             return self._discard()
         if not _has_video(self._partial):

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from legacy_retirement_helpers import JOURNAL, METADATA, command
 
 from screenshot_tool import live_acquisition_cli, live_owned_start_receipt
 from screenshot_tool import live_legacy_retirement_cli as legacy_cli
@@ -28,7 +29,6 @@ from screenshot_tool.live_owned_cleanup import OwnedCleanupResult
 from screenshot_tool.live_ownership import OWNER_ENV
 from screenshot_tool.live_recovery_types import RecoveryReply, RecoveryRequest
 from screenshot_tool.live_reservations import ReservationStore
-from tests.unit.test_live_legacy_retirement import JOURNAL, METADATA, command
 from tests.unit.test_live_legacy_retirement_cli import _fake_source
 
 FIXTURES = Path(__file__).parents[2] / "docs" / "contract-fixtures"

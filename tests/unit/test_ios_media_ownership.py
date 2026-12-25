@@ -84,6 +84,17 @@ def test_a_simulator_in_use_by_another_run_is_refused(tmp_path: Path):
     assert _uninstalls(harness) == [] and harness.calls("boot") == []
 
 
+@pytest.mark.parametrize("leftover", [None, b"\0pid 1: a much longer purpose than the new one\n"])
+def test_the_refusal_names_only_the_current_holder(tmp_path: Path, leftover: bytes | None):
+    if leftover is not None:
+        (tmp_path / f"{PRO_UDID}.lock").write_bytes(leftover)
+
+    with SimulatorLock(PRO_UDID, "short", tmp_path), pytest.raises(LiveError) as refusal:
+        SimulatorLock(PRO_UDID, "second", tmp_path).acquire()
+
+    assert f"(pid {os.getpid()}: short)" in str(refusal.value)
+
+
 def test_a_lock_left_by_a_killed_process_does_not_block(tmp_path: Path):
     harness = Harness(tmp_path)
     # A child takes the lock and dies without releasing it; its lock file stays behind.
