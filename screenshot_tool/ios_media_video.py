@@ -12,6 +12,7 @@ App Store app-preview size or length rule is checked here.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import selectors
@@ -153,7 +154,8 @@ class SimulatorRecording:
             raise VideoError("simctl did not finish the recording") from error
         # Cleared only once finished: an interrupt above leaves abort() able to end it.
         self._process = None
-        if process.returncode or not self._raw.is_file() or not self._raw.stat().st_size:
+        failed = process.returncode or not self._raw.is_file() or not self._raw.stat().st_size
+        if failed:
             raise VideoError(f"recording failed ({process.returncode}): {err.strip()[-300:]}")
         return round(elapsed, 3)
 
@@ -176,10 +178,8 @@ class SimulatorRecording:
 
 def _kill(process: subprocess.Popen[str]) -> None:
     process.kill()
-    try:
+    with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        pass
 
 
 def _wait_for_line(process: subprocess.Popen[str], text: str, timeout: float) -> bool:
@@ -248,7 +248,8 @@ def normalize_preview(raw: Path, wall_seconds: float, output: Path) -> VideoFact
     problems = []
     if preview.video_codec != "h264" or preview.audio_codec != "aac":
         problems.append(f"codecs {preview.video_codec}/{preview.audio_codec}")
-    if preview.width % 2 or preview.height % 2 or preview.width > facts.width:
+    odd_or_upscaled = preview.width % 2 or preview.height % 2 or preview.width > facts.width
+    if odd_or_upscaled:
         problems.append(f"size {preview.width}x{preview.height}")
     if abs(preview.duration - wall_seconds) > 0.5:
         problems.append(f"duration {preview.duration}s instead of {wall_seconds}s")
