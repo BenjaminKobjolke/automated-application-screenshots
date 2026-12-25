@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from pathlib import Path
+from unittest.mock import Mock
 
 import psutil
 import pytest
-from legacy_retirement_helpers import JOURNAL, METADATA, command, list_processes, server, source
+from legacy_retirement_helpers import (
+    JOURNAL,
+    METADATA,
+    command,
+    list_processes,
+    live_server_processes,
+    server,
+    source,
+)
 
+from screenshot_tool import live_legacy_retirement as retirement
 from screenshot_tool import live_legacy_retirement_types as types
 from screenshot_tool.live_acquisition_store import AcquisitionStore
 from screenshot_tool.live_legacy_retirement import (
@@ -21,32 +30,12 @@ from screenshot_tool.live_legacy_retirement_servers import folder_server_process
 from screenshot_tool.live_legacy_retirement_source import (
     JOURNAL_NAME,
     PROVIDER_METADATA_NAME,
-    SourceObservation,
+    LegacyRetirementSource,
 )
+from screenshot_tool.live_ownership import OWNER_RECORD_NAME
+from screenshot_tool.live_recovery_store import RECOVERY_RECORD_NAME
 from screenshot_tool.live_reservations import ReservationStore
 from screenshot_tool.live_types import LiveError
-from screenshot_tool.process_tree import ProcessIdentity
-
-
-@pytest.fixture
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    session = tmp_path / "session"
-    session.mkdir()
-    (session / JOURNAL_NAME).write_bytes(JOURNAL)
-    (session / PROVIDER_METADATA_NAME).write_bytes(METADATA)
-    # The authorized tuple names the real folder; synthetic tests rebind it to a temp copy.
-    monkeypatch.setattr(types, "LEGACY_FOLDER", str(session.resolve()))
-    return session
-
-
-@pytest.fixture
-def reservations(tmp_path: Path) -> ReservationStore:
-    return ReservationStore(tmp_path / "reservations")
-
-
-@pytest.fixture
-def coordinator(reservations: ReservationStore) -> LegacyRetirementCoordinator:
-    return LegacyRetirementCoordinator(reservations, AcquisitionStore.for_reservations(reservations))
 
 
 def test_success_retires_only_metadata_and_retry_is_idempotent(folder, reservations, coordinator) -> None:
@@ -114,25 +103,24 @@ def test_replaced_folder_instance_refuses_interrupted_receipt(folder, reservatio
     assert (folder / PROVIDER_METADATA_NAME).read_bytes() == METADATA
 
 
-def test_change_during_retirement_refuses_before_receipt(folder, reservations, coordinator) -> None:
-    real = source(folder, reservations)
+def test_unauthorized_request_never_collects_or_acquires_locks(
+    folder: Path,
+    reservations: ReservationStore,
+    coordinator: LegacyRetirementCoordinator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = command(folder).request.model_copy(update={"slot": types.LEGACY_SLOT + 1})
+    uncalled = Mock(side_effect=AssertionError("unauthorized retirement touched evidence"))
+    monkeypatch.setattr(reservations, "owned_cleanup_lock", uncalled)
+    monkeypatch.setattr(retirement, "file_lock", uncalled)
+    unused_source = Mock(spec=LegacyRetirementSource)
+    unused_source.collect.side_effect = uncalled
 
-    class ChangingSource:
-        calls = 0
+    with pytest.raises(ValueError, match="legacy_authorization_refused"):
+        coordinator.retire(request, unused_source)
 
-        def collect(self) -> SourceObservation:
-            self.calls += 1
-            if self.calls == 2:
-                (folder / JOURNAL_NAME).write_bytes(b"{}")
-            return real.collect()
-
-        def retire_metadata(self) -> None:
-            raise AssertionError("must not remove metadata")
-
-    with pytest.raises(ValueError, match="legacy_snapshot_changed"):
-        coordinator.retire(real.command.request, ChangingSource())
-    assert (folder / PROVIDER_METADATA_NAME).read_bytes() == METADATA
-    assert not any(coordinator.directory.glob("retirement-*.json"))
+    assert not unused_source.mock_calls
+    uncalled.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -150,9 +138,9 @@ def test_change_during_retirement_refuses_before_receipt(folder, reservations, c
 def test_conflicts_refuse_without_mutation(folder, reservations, coordinator, change, error) -> None:
     extra: dict[str, object] = {}
     if change == "owner":
-        (folder / "live-owner.json").write_text("{}", encoding="utf-8")
+        (folder / OWNER_RECORD_NAME).write_text("{}", encoding="utf-8")
     elif change == "recovery":
-        (folder / "live-recovery.json").write_text("{}", encoding="utf-8")
+        (folder / RECOVERY_RECORD_NAME).write_text("{}", encoding="utf-8")
     elif change == "reservation":
         reservations.acquire(types.LEGACY_AVD, "a" * 32, "b" * 32, folder)
     elif change == "pid":
@@ -160,9 +148,7 @@ def test_conflicts_refuse_without_mutation(folder, reservations, coordinator, ch
     elif change == "adb":
         extra["adb_devices"] = lambda: {"emulator-5554": "offline"}
     elif change == "server":
-        # The running test process stands in for a server still serving the legacy folder.
-        live = ProcessIdentity(os.getpid(), psutil.Process().create_time(), "")
-        extra["server_processes"] = lambda _path: (live,)
+        extra["server_processes"] = live_server_processes
     else:
         (folder / PROVIDER_METADATA_NAME).unlink()
     with pytest.raises((ValueError, LiveError), match=error):

@@ -4,20 +4,36 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
+import psutil
 import pytest
 
 from screenshot_tool import live_legacy_retirement_servers as servers_module
 from screenshot_tool import live_legacy_retirement_types as types
 from screenshot_tool.live_legacy_retirement_proof import LegacyAbsenceProbe
-from screenshot_tool.live_legacy_retirement_source import LegacyRetirementSource
+from screenshot_tool.live_legacy_retirement_source import (
+    JOURNAL_NAME,
+    PROVIDER_METADATA_NAME,
+    LegacyRetirementSource,
+)
 from screenshot_tool.live_legacy_retirement_types import LegacyRetirementCommand
 from screenshot_tool.live_reservations import ReservationStore
+from screenshot_tool.process_tree import ProcessIdentity
 
 JOURNAL = b'{"schema_version":1,"state":"error"}\n'
 METADATA = b'{"port":45678,"token":"t","pid":999999,"reply_timeout":5.0}\n'
+
+
+def make_legacy_folder(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Create and authorize a synthetic folder for the current test."""
+    folder.mkdir()
+    (folder / JOURNAL_NAME).write_bytes(JOURNAL)
+    (folder / PROVIDER_METADATA_NAME).write_bytes(METADATA)
+    monkeypatch.setattr(types, "LEGACY_FOLDER", str(folder.resolve()))
+    return folder
 
 
 def _sha(data: bytes) -> str:
@@ -83,3 +99,8 @@ def list_processes(monkeypatch: pytest.MonkeyPatch, *processes: FakeProcess) -> 
 
     monkeypatch.setattr(servers_module.psutil, "process_iter", process_iter)
     return requested
+
+
+def live_server_processes(_folder: Path) -> tuple[ProcessIdentity, ...]:
+    """The running test process stands in for a server still serving the legacy folder."""
+    return (ProcessIdentity(os.getpid(), psutil.Process().create_time(), ""),)

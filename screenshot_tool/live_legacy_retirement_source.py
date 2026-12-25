@@ -1,8 +1,8 @@
 """Fresh read-only source observations and exact stale-metadata removal for legacy retirement.
 
-Every method runs under the coordinator's lifecycle lock. Observations never delete anything;
-only `retire_metadata` removes the one provider session file, and only while its bytes still
-match the digest the adapter pinned.
+The coordinator calls `collect` for a read-only preliminary observation, then again with
+the lifecycle and receipt locks held. It calls `retire_metadata` under both locks, where
+removal requires the provider file's bytes to match the digest the adapter pinned.
 """
 
 from __future__ import annotations
