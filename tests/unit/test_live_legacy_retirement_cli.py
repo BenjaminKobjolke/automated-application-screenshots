@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+from legacy_retirement_helpers import JOURNAL, METADATA, command
 
 from screenshot_tool import live_legacy_retirement_cli as cli
 from screenshot_tool import live_legacy_retirement_types as types
@@ -20,7 +21,6 @@ from screenshot_tool.live_legacy_retirement_source import (
 from screenshot_tool.live_ownership import OWNER_ENV
 from screenshot_tool.live_reservations import ReservationStore
 from screenshot_tool.main import build_parser
-from tests.unit.test_live_legacy_retirement import JOURNAL, METADATA, command
 
 
 @pytest.fixture

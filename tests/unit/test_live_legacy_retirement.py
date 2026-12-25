@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import shutil
 from pathlib import Path
 
 import psutil
 import pytest
+from legacy_retirement_helpers import JOURNAL, METADATA, command, list_processes, server, source
 
-from screenshot_tool import live_legacy_retirement_source as source_module
 from screenshot_tool import live_legacy_retirement_types as types
 from screenshot_tool.live_acquisition_store import AcquisitionStore
 from screenshot_tool.live_legacy_retirement import (
@@ -19,24 +17,15 @@ from screenshot_tool.live_legacy_retirement import (
     ACTION_RETIRED,
     LegacyRetirementCoordinator,
 )
-from screenshot_tool.live_legacy_retirement_proof import LegacyAbsenceProbe
+from screenshot_tool.live_legacy_retirement_servers import folder_server_processes
 from screenshot_tool.live_legacy_retirement_source import (
     JOURNAL_NAME,
     PROVIDER_METADATA_NAME,
-    LegacyRetirementSource,
     SourceObservation,
 )
-from screenshot_tool.live_legacy_retirement_types import LegacyRetirementCommand
 from screenshot_tool.live_reservations import ReservationStore
 from screenshot_tool.live_types import LiveError
 from screenshot_tool.process_tree import ProcessIdentity
-
-JOURNAL = b'{"schema_version":1,"state":"error"}\n'
-METADATA = b'{"port":45678,"token":"t","pid":999999,"reply_timeout":5.0}\n'
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 @pytest.fixture
@@ -48,33 +37,6 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # The authorized tuple names the real folder; synthetic tests rebind it to a temp copy.
     monkeypatch.setattr(types, "LEGACY_FOLDER", str(session.resolve()))
     return session
-
-
-def command(folder: Path, *, journal: bytes = JOURNAL, rotation: str | None = None) -> LegacyRetirementCommand:
-    return LegacyRetirementCommand.from_json(json.dumps({
-        "schema_version": 1,
-        "request": {
-            "schema_version": 1, "owner": types.LEGACY_OWNER, "app_generation": types.LEGACY_GENERATION,
-            "slot": types.LEGACY_SLOT, "folder": str(folder.resolve()), "avd": types.LEGACY_AVD,
-            "authorization": types.LEGACY_AUTHORIZATION,
-        },
-        "attempt_ended": True,
-        "restoration": {"complete": True, "app_was_installed": None, "network_enabled": None, "rotation": rotation},
-        "journal": {"sha256": _sha(journal), "schema_version": 1, "state": "error",
-                    "upstream_handle": None, "acquired_resources": []},
-        "provider_metadata_sha256": _sha(METADATA),
-    }).encode())
-
-
-def source(folder: Path, reservations: ReservationStore, **changes: object) -> LegacyRetirementSource:
-    values: dict[str, object] = {
-        "probe": LegacyAbsenceProbe(scan_avd=lambda _avd: [], endpoint_available=lambda _host, _port: True),
-        "adb_devices": dict,
-        "pid_exists": lambda _pid: False,
-        "server_processes": lambda _folder: (),
-    }
-    values.update(changes)
-    return LegacyRetirementSource(command(folder), folder, reservations, **values)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -134,10 +96,7 @@ def test_stale_receipt_is_not_reused_for_a_changed_journal(folder, reservations,
     coordinator.retire(command(folder).request, source(folder, reservations))
     changed = b'{"schema_version":1,"state":"error","note":"new"}\n'
     (folder / JOURNAL_NAME).write_bytes(changed)
-    fresh = LegacyRetirementSource(command(folder, journal=changed), folder, reservations,
-                                   probe=LegacyAbsenceProbe(lambda _avd: [], lambda _host, _port: True),
-                                   adb_devices=dict, pid_exists=lambda _pid: False,
-                                   server_processes=lambda _folder: ())
+    fresh = source(folder, reservations, command=command(folder, journal=changed))
     with pytest.raises(ValueError, match="legacy_receipt_stale"):
         coordinator.retire(fresh.command.request, fresh)
 
@@ -213,10 +172,7 @@ def test_conflicts_refuse_without_mutation(folder, reservations, coordinator, ch
 
 
 def test_pending_restoration_refuses(folder, reservations, coordinator) -> None:
-    pending = LegacyRetirementSource(command(folder, rotation="portrait"), folder, reservations,
-                                     probe=LegacyAbsenceProbe(lambda _avd: [], lambda _host, _port: True),
-                                     adb_devices=dict, pid_exists=lambda _pid: False,
-                                     server_processes=lambda _folder: ())
+    pending = source(folder, reservations, command=command(folder, rotation="portrait"))
     with pytest.raises(ValueError, match="legacy_restoration_pending"):
         coordinator.retire(pending.command.request, pending)
 
@@ -228,28 +184,13 @@ def test_receipt_is_not_an_ordinary_generation_handle(folder, reservations, coor
     assert not any(acquisitions.directory.glob("acquisition-*.json"))
 
 
-class _FakeProcess:
-    def __init__(self, pid: int, name: str, cmdline: list[str] | None) -> None:
-        self.info = {"pid": pid, "create_time": 1.0, "name": name, "cmdline": cmdline}
-
-
-def test_server_scan_finds_only_servers_of_the_folder(tmp_path, monkeypatch) -> None:
-    folder, other = tmp_path / "legacy", tmp_path / "other"
-    processes = [
-        _FakeProcess(11, "python.exe", ["python", "-m", "screenshot_tool.live_detached",
-                                         "--serve", str(folder)]),
-        _FakeProcess(12, "python.exe", ["python", "-m", "screenshot_tool.live_detached",
-                                         "--serve", str(other)]),
-        _FakeProcess(13, "python.exe", None),  # unreadable: cannot be attributed, skipped
-    ]
-    monkeypatch.setattr(source_module.psutil, "process_iter", lambda _attrs: iter(processes))
-    assert source_module.folder_server_processes(folder) == [ProcessIdentity(11, 1.0, "--serve")]
-
-
-def test_server_scan_fails_closed_when_inventory_is_unreadable(tmp_path, monkeypatch) -> None:
-    def denied(_attrs):
-        raise psutil.AccessDenied(0)
-
-    monkeypatch.setattr(source_module.psutil, "process_iter", denied)
+def test_unreadable_server_start_time_refuses_without_mutation(
+    folder, reservations, coordinator, monkeypatch,
+) -> None:
+    list_processes(monkeypatch, server(11, folder, psutil.AccessDenied(11)))
+    scanning = source(folder, reservations, server_processes=folder_server_processes)
     with pytest.raises(LiveError, match="inventory is incomplete"):
-        source_module.folder_server_processes(tmp_path)
+        coordinator.retire(scanning.command.request, scanning)
+    assert (folder / JOURNAL_NAME).read_bytes() == JOURNAL
+    assert (folder / PROVIDER_METADATA_NAME).read_bytes() == METADATA
+    assert not any(coordinator.directory.glob("retirement-*.json"))
