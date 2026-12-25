@@ -46,7 +46,7 @@
       "test": "green"
     },
     "tools\\run_integration_tests.bat": {
-      "test": "failed"
+      "test": "green"
     },
     "tools\\analyze_changed_and_new_files.bat": {
       "code_quality": "green"
@@ -55,10 +55,5 @@
   "analysis_code_quality_answered": true,
   "analysis_format_command": "tools/fix_ruff_issues.bat",
   "project_id": 12315,
-  "analysis_test_timeout_seconds": 1720,
-  "analysis_command_failing_tests": {
-    "tools\\run_integration_tests.bat": [
-      "tests/integration/test_live_owned_cross_operation_races.py::test_late_readiness_after_a_fencing_stop_is_never_reported_ready"
-    ]
-  }
+  "analysis_test_timeout_seconds": 1720
 }
