@@ -6,8 +6,10 @@ import os
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from screenshot_tool import android_emulator_runtime as emulator_runtime
+from screenshot_tool.android_app_process import AndroidAppProcess
 from screenshot_tool.android_device_lock import DeviceLockState
 from screenshot_tool.android_emulator_host import CommandRunner
 from screenshot_tool.android_emulator_lifecycle import ensure_emulator, stop_emulator
@@ -28,7 +30,7 @@ class AndroidEmulator:
 
     def __init__(
         self,
-        runner: CommandRunner = subprocess,
+        runner: CommandRunner = cast(CommandRunner, subprocess),
         environ: Mapping[str, str] = os.environ,
         log_dir: Path | None = None,
         claim: EmulatorClaim | None = None,
@@ -153,6 +155,12 @@ class AndroidEmulator:
         if self._serial is None:
             raise RuntimeError("emulator is not started")
         return DeviceScreen(self._runner, self.adb_path(), self._serial)
+
+    def app_process(self) -> AndroidAppProcess:
+        """Create a read-only app process probe for the selected emulator."""
+        if self._serial is None:
+            raise RuntimeError("emulator is not started")
+        return AndroidAppProcess(self._runner, self.adb_path(), self._serial)
 
     def observe_device_lock(self, timeout: float = 5.0) -> DeviceLockState:
         """Read power and keyguard state for the selected emulator."""

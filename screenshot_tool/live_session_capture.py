@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Protocol
 
@@ -32,6 +32,7 @@ class LiveSessionShotHost(LiveSessionWorkflowHost, Protocol):
     _system_window: SystemWindow | None
     emulator: AndroidEmulator | None
     simulator: SimulatorDeviceControl | None
+    _external: bool
 
     def _require_started(self) -> None: ...
 
@@ -55,8 +56,13 @@ def capture_session_shot(
             raise LiveError("the ios_simulator session has no simulator")
         return capture_ios_shot(session.app_link, session.simulator, request, session.settings)
 
+    recover_android = (
+        not session._external
+        and request.screen is not None
+        and session.settings.target is LiveTarget.ANDROID_EMULATOR
+    )
     try:
-        rotation = nullcontext()
+        rotation: AbstractContextManager[None] = nullcontext()
         if request.orientation is not None:
             assert session.emulator is not None
             rotation = session.emulator.rotation().locked(
@@ -64,10 +70,7 @@ def capture_session_shot(
                 command_timeout,
             )
         with rotation:
-            if (
-                request.screen is not None
-                and session.settings.target is LiveTarget.ANDROID_EMULATOR
-            ):
+            if recover_android:
                 return capture_named_android_shot(
                     session, request, command_timeout, capture_shot
                 )
@@ -76,10 +79,7 @@ def capture_session_shot(
                 return session._system_window.shot(request)
             return capture_shot(session.app_link, request, command_timeout)
     except (LiveConnectionLost, LiveFlutterExited) as error:
-        if (
-            request.screen is None
-            or session.settings.target is not LiveTarget.ANDROID_EMULATOR
-        ):
+        if not recover_android:
             raise
         return recover_named_android_shot(session, request, error, command_timeout)
     except TimeoutError as error:

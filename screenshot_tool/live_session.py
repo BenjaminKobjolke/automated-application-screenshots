@@ -15,9 +15,11 @@ from .ios_simulator import SimulatorInventory
 from .ios_simulator_device import SimulatorDeviceControl
 from .live_app_link import LiveAppLink
 from .live_config import LiveSettings, LiveTarget, device_id
+from .live_external_types import ExternalAttachment, ExternalAttachRequest
 from .live_gesture import GestureRequest, build_gesture_payload
 from .live_input import InputKind, InputRequest, build_input_payload
 from .live_session_capture import capture_session_shot
+from .live_session_external import attach_external_app
 from .live_session_ios import open_simulator
 from .live_session_workflows import (
     prepare_device,
@@ -63,6 +65,7 @@ class LiveSession:
         self.server = server if server is not None else DemoServer(port=settings.port)
         self.daemon = daemon if daemon is not None else FlutterDaemon(settings)
         self.app_link = LiveAppLink(self.server, self.daemon)
+        self.emulator: AndroidEmulator | None
         if emulator is not None:
             self.emulator = emulator
         elif settings.target is LiveTarget.ANDROID_EMULATOR:
@@ -74,6 +77,7 @@ class LiveSession:
         self._simulator_booted_here = False
         self._device: str | None = None
         self._started = False
+        self._external = False
         self._system_window: SystemWindow | None = None
 
     def start(self) -> str:
@@ -114,12 +118,20 @@ class LiveSession:
     def reload(self) -> ReloadResult:
         """Hot reload, falling back to hot restart and then a new Flutter run."""
         self._require_started()
+        if self._external:
+            raise LiveError("reload is unavailable in external mode; use reattach to resume Flutter")
         return reload_session(self, _COMMAND_TIMEOUT)
 
     def reattach(self) -> ReattachOutcome:
         """Reconnect to the app, relaunching Flutter when its process was killed."""
         self._require_started()
+        self._leave_external_mode()
         return reattach_session(self, _REATTACH_PROBE_TIMEOUT)
+
+    def reattach_external(self, request: ExternalAttachRequest) -> ExternalAttachment:
+        """Connect to a running Android app while preserving its current state."""
+        self._require_started()
+        return attach_external_app(self, request)
 
     def screens(self) -> tuple[ScreenInfo, ...]:
         """Ask the app for its registered screens."""
@@ -182,16 +194,26 @@ class LiveSession:
     def stop(self) -> None:
         """Close the connection and stop only processes owned by this session."""
         try:
-            self.daemon.stop()
+            if self._external:
+                # The daemon already exited. Close the connector before device cleanup.
+                self.server.close()
+            else:
+                self.daemon.stop()
         finally:
             try:
                 if self.emulator is not None:
                     self.emulator.stop()
             finally:
-                self.server.close()
+                if not self._external:
+                    self.server.close()
+                self._leave_external_mode()
                 self._started = False
                 self._system_window = None
                 self._shutdown_owned_simulator()
+
+    def _leave_external_mode(self) -> None:
+        self._external = False
+        self.app_link.daemon = self.daemon
 
     def _shutdown_owned_simulator(self) -> None:
         """Shut down the simulator only when this session booted it."""

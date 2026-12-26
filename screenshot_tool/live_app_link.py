@@ -84,25 +84,26 @@ class LiveAppLink:
 
     def request(self, request: dict[str, object], expected: str, timeout: float) -> DemoEvent:
         """Send one app command and wait for its matching event."""
+        deadline = time.monotonic() + timeout
         try:
-            self.server.send(request)
+            self.server.send(request, timeout=timeout)
         except OSError as error:
             command = request.get("command", "unknown")
             raise LiveConnectionLost(
                 f"app connection lost while sending {command!r}: {error}", self.daemon.output
             ) from error
-        return self.await_event(expected, timeout)
+        return self.await_event(expected, deadline - time.monotonic())
 
     def await_event(self, expected: str, timeout: float) -> DemoEvent:
         """Wait for an event while detecting daemon exit and app errors."""
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        while (remaining := deadline - time.monotonic()) > 0:
             if not self.daemon.is_running():
                 raise LiveFlutterExited(
                     "Flutter process exited while waiting for the app", self.daemon.output
                 )
             try:
-                event = self.server.next_event(min(_POLL_SECONDS, deadline - time.monotonic()))
+                event = self.server.next_event(min(_POLL_SECONDS, remaining))
             except (ConnectionError, OSError) as error:
                 raise LiveConnectionLost(
                     f"app connection lost while waiting for {expected!r}: {error}",

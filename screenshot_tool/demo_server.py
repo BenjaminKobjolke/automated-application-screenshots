@@ -10,6 +10,7 @@ JSON header followed by that many raw mp4 bytes).
 
 import json
 import socket
+import time
 from typing import Any
 
 from .app_logger import AppLogger
@@ -32,23 +33,24 @@ class DemoServer:
     def port(self) -> int:
         return int(self._server.getsockname()[1])
 
-    def accept(self, timeout: float) -> bool:
+    def accept(self, timeout: float, *, keep_on_timeout: bool = False) -> bool:
         """Wait for the app to connect.
 
         Returns:
-            True once connected, False on timeout.
+            True once connected, False on timeout. A held connection can be
+            kept until a new connection arrives.
         """
         # A hot restart reconnects on a fresh socket. Discard any incomplete
         # line buffered from the old isolate before reading the new connection.
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
-        self._buffer = b""
+        if not keep_on_timeout:
+            self._close_connection()
         self._server.settimeout(timeout)
         try:
-            self._conn, _ = self._server.accept()
+            connection, _ = self._server.accept()
         except TimeoutError:
             return False
+        self._close_connection()
+        self._conn = connection
         return True
 
     def next_event(self, timeout: float) -> DemoEvent | None:
@@ -61,7 +63,7 @@ class DemoServer:
             ConnectionError: If the app disconnected.
         """
         assert self._conn is not None, "next_event() before accept()"
-        self._conn.settimeout(timeout)
+        deadline = time.monotonic() + timeout
         while True:
             newline = self._buffer.find(b"\n")
             if newline != -1:
@@ -75,6 +77,10 @@ class DemoServer:
                     AppLogger.info(f"Ignoring malformed demo event: {e}")
                     continue
             try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self._conn.settimeout(remaining)
                 chunk = self._conn.recv(4096)
             except TimeoutError:
                 return None
@@ -82,11 +88,12 @@ class DemoServer:
                 raise ConnectionError("demo app closed the event connection")
             self._buffer += chunk
 
-    def send(self, payload: dict[str, Any]) -> None:
+    def send(self, payload: dict[str, Any], *, timeout: float = _SEND_TIMEOUT) -> None:
         """Send one JSON line to the app (network mode commands)."""
-        assert self._conn is not None, "send() before accept()"
+        if self._conn is None:
+            raise ConnectionError("no app connection")
         # Bound the blocking socket so a frozen peer cannot hold the command loop.
-        self._conn.settimeout(_SEND_TIMEOUT)
+        self._conn.settimeout(min(timeout, _SEND_TIMEOUT))
         self._conn.sendall(json.dumps(payload).encode("utf-8") + b"\n")
 
     def read_exact(self, size: int, timeout: float) -> bytes:
@@ -108,7 +115,11 @@ class DemoServer:
         return data
 
     def close(self) -> None:
+        self._close_connection()
+        self._server.close()
+
+    def _close_connection(self) -> None:
         if self._conn is not None:
             self._conn.close()
             self._conn = None
-        self._server.close()
+        self._buffer = b""

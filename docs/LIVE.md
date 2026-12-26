@@ -150,6 +150,8 @@ Before `start`, commands other than `stop` return `{"ok":false,"error":"not star
 
 `reattach` brings the app connection back after something outside the tool killed the app, for example `adb shell am force-stop <package>` or revoking a runtime permission with `pm revoke`. While Flutter is still running, it first sends the app a `list_screens` probe with a 10-second limit. When the app answers, nothing else happens and the reply is `{"ok":true,"command":"reattach","result":"connected"}`, so a reattach on a live app is a cheap no-op. When Flutter has exited, or the probe finds the app connection closed or silent, the tool stops the leftover Flutter process and starts the config's `flutter` command again on the same device, accepts the new app connection and sends the connector `reset`, then replies `{"ok":true,"command":"reattach","result":"relaunched"}`. A failure replies `{"ok":false,"command":"reattach","error":"...","output":"..."}` with the Flutter output. Reattach never clears app data, uninstalls, or grants or revokes permissions; `flutter run` installs only when the build changed, and then updates the app in place, so app data and runtime permission state survive. After a relaunch the connector `reset` is re-sent with the session's current `app_settings` (the config's, or the last `reset` replacement); it is not sent when the app was still connected. What that reset changes is decided by the app's prepare callback. The config's `flutter` command, including any wrapper script it names, runs again, so wrapper side effects repeat. Reattach does not restart or re-check the Android emulator.
 
+To preserve the screen or intent of an app already opened from outside Flutter, use [external Android reattach](#reattaching-to-an-externally-launched-app).
+
 Successful replies use the connector's event and are returned to the CLI as `ok:true`: `read_text` includes `entries`; `tap_text` and `type_text` include `text`; `tap_key` and `press_key` include `key`. A connector `error` event becomes `ok:false` with its message, and the live session remains available for another command.
 
 ```json
@@ -257,7 +259,7 @@ Store media batches use the same capture path without the Flutter daemon; see [I
 - **Windows screenshots fail on a locked or minimized desktop:** unlock the desktop, restore the app window, then request the screenshot again.
 - **Hot reload reports a compile error:** fix the reported Dart error and send `reload` again. If reload cannot update the app, the tool attempts a hot restart or relaunch.
 - **Reload reports `unresponsive`:** the app froze (for example, an Android ANR); this is not a code error. Check the emulator log, then send `reload` to relaunch or send `stop` and `start` again.
-- **`Flutter process exited while waiting for the app`:** the app was killed outside the tool; send `reattach`.
+- **`Flutter process exited while waiting for the app`**. Send `reattach` to start Flutter again. To preserve an existing external launch, see [external Android reattach](#reattaching-to-an-externally-launched-app).
 - **Timed out waiting for `theme_set`:** the connector does not support theme switching yet. Update it to handle `set_theme` and reply with `theme_set`; older connectors ignore this command and the tool waits up to 60 seconds.
 
 Live mode is separate from `--demo`: it does not record video or run scripted demo steps. Existing demo and network modes continue to use their existing commands.
@@ -278,6 +280,8 @@ uv run screenshot-tool --live-stop path/to/session
 ```
 
 `reattach` is the way back after something outside the tool killed the app (for example `adb shell am force-stop <package>` or `pm revoke`): it keeps the same session folder, and later `--live-send` calls work again. It replies `{"ok":true,"command":"reattach","result":"connected"}` when the app was still alive and `{"ok":true,"command":"reattach","result":"relaunched"}` after a relaunch, and returns within the session's start reply budget (`4 × start_timeout + 60` seconds on Android). The exit codes are the same as for every `--live-send` below. See [reattach](#reading-and-acting-on-text) for what a relaunch keeps.
+
+For a cold launch started by another app or by adb, use [external Android reattach](#reattaching-to-an-externally-launched-app) before interacting with the launched app.
 
 Each `--live-send` call accepts any live JSON command, including `shot` with `out`, and prints one JSON response. Use an absolute screenshot output path: a relative `out` is resolved from the background process's working directory, which is the directory from which `--live-start` was called.
 
@@ -350,6 +354,115 @@ adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d <url>
 The start call waits up to `4 × start_timeout + 60` seconds for Android startup, Flutter, and the app reset. Android startup does not show the Windows idle countdown. If startup fails, the session stops any emulator it started and leaves no live session running. Set `headless: true` for an agent that does not need an emulator window. `adb` and `emulator` are found on PATH or in the configured Android SDK folders, as described under [configuration](#configure-an-app).
 
 An emulator the session started that adb lists as `unauthorized` for 60 seconds fails the start with `Android emulator <serial> is unauthorized in adb: approve 'Allow USB debugging' on the emulator screen once`. Tick **Always allow from this computer** when you approve it, so later starts pass. Emulators already listed before the launch, in any state, are ignored. A failing boot-completed query (`getprop sys.boot_completed`) while the emulator boots is retried until `start_timeout`.
+
+#### Reattaching to an externally launched app
+
+`reattach_external` connects an existing Android live session to an app started by adb or
+another Android app. The APK must be the debug or profile build installed by that live session.
+The installed connector uses the session address and reverse port from startup. Attach waits for
+the Flutter daemon to exit, reads Android process and socket evidence through adb, and sends
+only `list_screens` to the connector. The app keeps its launch intent and current screen.
+
+Send this request with `--live-send FOLDER JSON` or as a line on `--live` stdin.
+
+```json
+{"command":"reattach_external","package":"com.example.app","pid":4321,"timeout":60}
+```
+
+`package` must match the full pattern `[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+`.
+`pid` is the positive integer PID the caller observed after the external launch. The optional
+`timeout` is a finite number in seconds, greater than zero and at most 60, with a default of 60.
+One deadline covers the Flutter exit, adb reads and connector response.
+
+On success, `--live-send` exits 0 and prints the device and process identity. Owned sessions also
+return `generation`. A supplied request `id` is echoed.
+
+```json
+{"ok":true,"command":"reattach_external","result":"attached","relaunched":false,"reset":false,
+ "device":{"serial":"emulator-5554","avd":"Fake_AVD"},
+ "app":{"package":"com.example.app","pid":4321,"uid":10234,"start_ticks":987654}}
+```
+
+A refusal exits 1 and returns `{"ok":false,"command":"reattach_external","reason":"...","error":"..."}`.
+Invalid values and requests before `start` also exit 1 and give an error message. Exit 2 covers
+invalid shell options, exit 3 covers an unreachable session, and exit 4 is an ownership refusal.
+
+| Reason | Meaning |
+| --- | --- |
+| `flutter_still_running` | Flutter was still running when the deadline expired. |
+| `device_mismatch` | The selected Android serial, AVD or owned generation could not be matched. |
+| `process_mismatch` | Exactly one process for the requested package and PID could not be found. |
+| `no_matching_app` | The expected app did not connect by the deadline. |
+| `app_not_responding` | A connected app stayed silent or returned an error. Its connection stays open. |
+| `process_changed` | The package process disappeared or its PID, start ticks or UID changed during attach. |
+| `device_unreadable` | The required adb evidence was unavailable, malformed or timed out. |
+
+Once the command confirms Flutter has exited, the session enters external mode even if the
+attach is refused. Named and current shots skip Android wake, restore and relaunch recovery.
+Shots still honor explicitly requested navigation and the existing system-window handling.
+`reload` is refused in this mode. Send ordinary `reattach` to leave external mode and allow
+Flutter to relaunch and reset the app. A repeat `reattach_external` rechecks the same process.
+
+Use one connector app on the session port. The socket evidence identifies the expected app UID
+and remote port. If two apps connect to the same host port at the same time, a different
+connection may answer the probe.
+
+1. Start the session on an isolated Android AVD and keep the returned adb serial.
+2. Force-stop the installed package on that serial and confirm its process is gone.
+3. Launch the package from outside the session, such as by sharing into it from another app.
+4. Read the new process ID using `adb -s SERIAL shell pidof PACKAGE`. Send `reattach_external`
+   and confirm the successful reply before interacting with the app.
+5. Act on the screen that the external launch opened. Attach again and compare both `app`
+   objects, including `start_ticks`, to verify that the process stayed the same.
+6. Always stop in a `finally` block. Use `--live-stop-owned FOLDER --expected-generation GENERATION`
+   with the same owner for owned sessions. Stop closes the connector, which runs the app's normal
+   restore hook while the app is running. On a reused emulator, external-mode stop leaves the
+   emulator running and sends no package force-stop.
+
+The example tool force-stops the specified package, allows up to 15 seconds to confirm the
+process is gone, launches it, then allows up to 30 seconds for a new PID. It attaches, sends
+`read_text` and attaches again to compare identities. It prints one JSON result and exits 0 or 1.
+Its default launch is the launcher intent. Append `--` followed by arguments for `am start`
+to supply a different launch intent.
+
+Run the following with `uv run python` from this repository. Set the config path and package
+for an isolated AVD with a connector-enabled app. This example assumes the config's Android
+`start_timeout` is at most 120 seconds.
+
+```python
+import json
+import os
+import subprocess
+import sys
+from tempfile import mkdtemp
+from uuid import uuid4
+
+session = mkdtemp(prefix="external-reattach-")
+config = "path/to/isolated-app.json"
+package = "com.example.app"
+cli = [sys.executable, "-m", "screenshot_tool.main"]
+env = dict(os.environ, TICKETS_SHARED_DRIVER_OWNER=f"external-example-{uuid4().hex}")
+env.pop("TICKETS_SHARED_DRIVER_GENERATION", None)
+generation = None
+
+try:
+    start = subprocess.run(
+        [*cli, "--config", config, "--live-start", session],
+        env=env, capture_output=True, text=True, timeout=555, check=True,
+    )
+    started = json.loads(start.stdout)
+    generation = started["generation"]
+    subprocess.run(
+        [sys.executable, "tools/external_reattach_example.py", "--session", session,
+         "--serial", started["device"], "--package", package],
+        env=env, timeout=360, check=True,
+    )
+finally:
+    stop = [*cli, "--live-stop-owned", session]
+    if generation:
+        stop += ["--expected-generation", generation]
+    subprocess.run(stop, env=env, timeout=90, check=True)
+```
 
 #### Reproducing a leftover app connection
 

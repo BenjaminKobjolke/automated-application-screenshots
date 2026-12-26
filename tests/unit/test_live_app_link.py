@@ -39,6 +39,17 @@ def test_accept_and_reset_skips_connection_lost_during_send(tmp_path):
     server.send.assert_called_with({"command": "reset", "settings": {}})
 
 
+def test_send_timeout_is_reported_as_connection_loss(tmp_path: Path) -> None:
+    link, server, _, _ = make_link(tmp_path)
+    server.send.side_effect = TimeoutError("send expired")
+
+    with pytest.raises(LiveConnectionLost, match="send expired"):
+        link.request({"command": "list_screens"}, "screens", 0.1)
+
+    server.send.assert_called_once_with({"command": "list_screens"}, timeout=0.1)
+    server.next_event.assert_not_called()
+
+
 def test_accept_and_reset_skips_connection_lost_while_waiting(tmp_path):
     link, server, _daemon, settings = make_link(tmp_path)
     server.accept.return_value = True

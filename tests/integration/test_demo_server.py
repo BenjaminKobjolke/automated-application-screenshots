@@ -6,6 +6,8 @@ import socket
 import threading
 import time
 
+import pytest
+
 from screenshot_tool.demo_server import DemoServer
 
 
@@ -85,6 +87,8 @@ def test_accept_times_out_without_client():
     server = DemoServer()
     try:
         assert not server.accept(timeout=0.2)
+        with pytest.raises(ConnectionError, match="no app connection"):
+            server.send({"command": "list_screens"})
     finally:
         server.close()
 
@@ -97,6 +101,19 @@ def test_next_event_times_out_on_silence():
         assert server.next_event(timeout=0.2) is None
     finally:
         conn.close()
+        server.close()
+
+
+def test_accept_can_keep_a_held_connection_until_another_arrives() -> None:
+    server = DemoServer()
+    try:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=1) as app:
+            assert server.accept(timeout=1)
+            assert not server.accept(timeout=0.02, keep_on_timeout=True)
+            app.sendall(b'{"event":"screens","screens":[]}\n')
+            event = server.next_event(1)
+            assert event is not None and event.event == "screens"
+    finally:
         server.close()
 
 

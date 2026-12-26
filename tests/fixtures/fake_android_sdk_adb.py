@@ -58,6 +58,10 @@ def adb(args: list[str]) -> int:
         return 0
     elif command == ["shell", "getprop", "sys.boot_completed"]:
         print("1")
+    elif command[:2] == ["shell", "pidof"] or (
+        len(command) >= 3 and command[:2] == ["shell", "cat"] and command[2].startswith("/proc/")
+    ):
+        return _external_app_evidence(serial, command)
     elif command[:3] == ["shell", "monkey", "-p"] and len(command) == 5:
         (state / "foreground").write_text(command[3], encoding="utf-8")
     elif command == ["shell", "dumpsys", "power"]:
@@ -161,5 +165,27 @@ def adb(args: list[str]) -> int:
             (_running() / serial).unlink(missing_ok=True)
         else:
             _begin_offline_shutdown(serial, float(offline_seconds))
+    return 0
+
+
+def _external_app_evidence(serial: str, command: list[str]) -> int:
+    """Expose the per-serial process and socket from one test-owned state file."""
+    app = _read_json(_state() / "external-app.json", {})
+    if not isinstance(app, dict) or app.get("serial") != serial:
+        app = {}
+    if command[1] == "pidof":
+        if app.get("package") != command[2]:
+            return 1
+        print(app["pid"])
+    elif command[2] == "/proc/net/tcp":
+        print("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid")
+        if (port := app.get("port")) is not None:
+            print(f"0: 0100007F:C123 0100007F:{port:04X} 01 00000000:00000000 00:0 0 {app['uid']} 0 42")
+    elif app and command[2:] == [f"/proc/{app['pid']}/stat", f"/proc/{app['pid']}/status"]:
+        print(f"{app['pid']} (fake app) S " + "0 " * 18 + str(app["start_ticks"]))
+        print("Uid:\t" + "\t".join([str(app["uid"])] * 4))
+    else:
+        print("fake proc file missing", file=sys.stderr)
+        return 1
     return 0
 

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import Enum
 
+from .live_external_types import EXTERNAL_ATTACH_COMMAND
 from .live_input import InputKind
 
 
@@ -21,6 +22,7 @@ class LiveCommand(str, Enum):
     TYPE_TEXT = InputKind.TYPE_TEXT.value
     PRESS_KEY = InputKind.PRESS_KEY.value
     REATTACH = "reattach"
+    REATTACH_EXTERNAL = EXTERNAL_ATTACH_COMMAND
     RESET = "reset"
     STOP = "stop"
 
