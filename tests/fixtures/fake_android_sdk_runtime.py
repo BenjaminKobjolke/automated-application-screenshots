@@ -51,6 +51,19 @@ def _active_state(serial: str, avd: str) -> Path:
     return runtime if runtime.is_dir() else _disk(avd)
 
 
+def _persist_shutdown_state(serial: str) -> None:
+    avd = _active_avd(serial)
+    runtime = _state() / "runtime" / serial
+    if avd is None or not runtime.is_dir():
+        return
+    # Recovery may terminate the emulator process as soon as its serial disappears.
+    _barrier("shutdown disk write")
+    disk = _disk(avd)
+    for item in runtime.iterdir():
+        if item.is_file():
+            (disk / item.name).write_bytes(item.read_bytes())
+
+
 def _device_state(serial: str) -> str:
     shutdown = _read_json(_state() / "offline" / f"{serial}.json", None)
     shutdown_until = shutdown.get("deadline") if isinstance(shutdown, dict) else None
@@ -89,7 +102,9 @@ def _avd_name_unreadable(serial: str) -> bool:
 def _begin_offline_shutdown(serial: str, duration: float, state: str = "offline") -> None:
     marker = _state() / "offline" / f"{serial}.json"
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"deadline": time.monotonic() + duration, "state": state}), encoding="utf-8")
+    marker.write_text(
+        json.dumps({"deadline": time.monotonic() + duration, "state": state}), encoding="utf-8"
+    )
     device_marker = _state() / "devices" / f"{serial}.state"
     device_marker.parent.mkdir(parents=True, exist_ok=True)
     device_marker.write_text(state, encoding="utf-8")
@@ -137,8 +152,6 @@ def _log(message: str) -> None:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
-
-
 def _emulator(args: list[str]) -> int:
     try:
         avd = args[args.index("-avd") + 1]
@@ -148,7 +161,8 @@ def _emulator(args: list[str]) -> int:
         serial_number = int(args[args.index("-port") + 1])
     except (ValueError, IndexError):
         serial_number = next(
-            number for number in range(5554, 10000, 2)
+            number
+            for number in range(5554, 10000, 2)
             if not (_running() / f"emulator-{number}").exists()
         )
     serial = f"emulator-{serial_number}"
@@ -163,14 +177,11 @@ def _emulator(args: list[str]) -> int:
             if item.is_file():
                 (runtime / item.name).write_bytes(item.read_bytes())
     running.write_text(json.dumps({"avd": avd, "pid": os.getpid()}), encoding="utf-8")
-    while running.exists() and (
-        _offline_until(serial) is None or time.monotonic() < _offline_until(serial)
-    ):
+    while running.exists():
+        deadline = _offline_until(serial)
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         time.sleep(0.1)
-    disk = _disk(avd)
-    for item in runtime.iterdir():
-        if item.is_file():
-            (disk / item.name).write_bytes(item.read_bytes())
     return 0
 
 
@@ -189,5 +200,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-

@@ -5,8 +5,21 @@ from __future__ import annotations
 import json
 
 import pytest
-from android_fake_helpers import install_fake_android, seed_avd_state
-from live_recovery_helpers import AVD, OWNER, owned_error_session, recover, request_file
+from android_fake_helpers import (
+    install_fake_android,
+    release_barrier,
+    seed_avd_state,
+    wait_for_barrier,
+)
+from live_detached_helpers import capture_command, running
+from live_recovery_helpers import (
+    AVD,
+    OWNER,
+    owned_error_session,
+    recover,
+    recovery_args,
+    request_file,
+)
 
 from screenshot_tool.live_ownership import OWNER_ENV
 
@@ -22,8 +35,16 @@ def test_stopped_serial_does_not_skip_pending_uninstall(tmp_path, monkeypatch, r
     folder, reservations = owned_error_session(tmp_path, monkeypatch)
     disk = seed_avd_state(state, AVD, packages=["com.example.validation"])
     request_path = request_file(tmp_path, package="com.example.validation")
+    monkeypatch.setenv("FAKE_ANDROID_BARRIER_COMMAND", "shutdown disk write")
 
-    result = recover(folder, request_path)
+    with capture_command(recovery_args(folder, request_path)) as recovery:
+        try:
+            wait_for_barrier(state, 1)
+            assert running(state), "the emulator disappeared before saving its disk state"
+            assert reservations.held_avd(AVD) is not None
+        finally:
+            release_barrier(state)
+        result = recovery.result(timeout=15)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert reservations.held_avd(AVD) is None

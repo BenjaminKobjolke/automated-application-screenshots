@@ -15,6 +15,7 @@ from fake_android_sdk_runtime import (
     _begin_offline_shutdown,
     _device_state,
     _log,
+    _persist_shutdown_state,
     _read_json,
     _running,
     _should_fail,
@@ -96,7 +97,12 @@ def adb(args: list[str]) -> int:
     elif command == ["shell", "dumpsys", "display"]:
         print("mOverrideDisplayInfo=DisplayInfo{rotation 0}")
     elif len(command) == 8 and command[:6] == [
-        "shell", "cmd", "package", "list", "packages", "--user"
+        "shell",
+        "cmd",
+        "package",
+        "list",
+        "packages",
+        "--user",
     ]:
         package = command[7]
         avd = _active_avd(serial)
@@ -157,6 +163,7 @@ def adb(args: list[str]) -> int:
         )
     elif command == ["emu", "kill"]:
         _log("kill " + serial)
+        _persist_shutdown_state(serial)
         unreadable_seconds = os.environ.get("FAKE_ANDROID_KILL_UNREADABLE_SECONDS")
         offline_seconds = os.environ.get("FAKE_ANDROID_KILL_OFFLINE_SECONDS")
         if unreadable_seconds is not None:
@@ -180,7 +187,9 @@ def _external_app_evidence(serial: str, command: list[str]) -> int:
     elif command[2] == "/proc/net/tcp":
         print("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid")
         if (port := app.get("port")) is not None:
-            print(f"0: 0100007F:C123 0100007F:{port:04X} 01 00000000:00000000 00:0 0 {app['uid']} 0 42")
+            print(
+                f"0: 0100007F:C123 0100007F:{port:04X} 01 00000000:00000000 00:0 0 {app['uid']} 0 42"
+            )
     elif app and command[2:] == [f"/proc/{app['pid']}/stat", f"/proc/{app['pid']}/status"]:
         print(f"{app['pid']} (fake app) S " + "0 " * 18 + str(app["start_ticks"]))
         print("Uid:\t" + "\t".join([str(app["uid"])] * 4))
@@ -188,4 +197,3 @@ def _external_app_evidence(serial: str, command: list[str]) -> int:
         print("fake proc file missing", file=sys.stderr)
         return 1
     return 0
-
