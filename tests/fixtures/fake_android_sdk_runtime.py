@@ -8,14 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-if os.name == "nt":
-    import msvcrt
-else:
-    import fcntl
-
-
-def _state() -> Path:
-    return Path(os.environ["FAKE_ANDROID_STATE"])
+from fake_android_sdk_state import _log, _read_json, _state
 
 
 def _running() -> Path:
@@ -28,13 +21,6 @@ def _disk(avd: str) -> Path:
     path = _state() / "disk" / avd
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def _read_json(path: Path, default: object) -> object:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return default
 
 
 def _active_avd(serial: str) -> str | None:
@@ -131,25 +117,6 @@ def _barrier(command: str) -> None:
     deadline = time.monotonic() + 60
     while not (barrier / "release").exists() and time.monotonic() < deadline:
         time.sleep(0.02)
-
-
-def _log(message: str) -> None:
-    lock_path = _state() / "calls.lock"
-    with lock_path.open("r+b") as lock:
-        if os.name == "nt":
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        try:
-            with (_state() / "calls.log").open("a", encoding="utf-8") as stream:
-                stream.write(message + "\n")
-                stream.flush()
-        finally:
-            if os.name == "nt":
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def _emulator(args: list[str]) -> int:

@@ -14,13 +14,11 @@ from fake_android_sdk_runtime import (
     _barrier,
     _begin_offline_shutdown,
     _device_state,
-    _log,
     _persist_shutdown_state,
-    _read_json,
     _running,
     _should_fail,
-    _state,
 )
+from fake_android_sdk_state import _log, _read_json, _state
 
 
 def adb(args: list[str]) -> int:
