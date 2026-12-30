@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from .config_models import DEFAULT_PIXEL_RATIO
+
 _CURRENT_SCREEN = "current"
 
 
@@ -81,6 +83,7 @@ class ShotRequest:
     record_id: int | None = None
     language: str | None = None
     orientation: ShotOrientation | None = None
+    pixel_ratio: float = DEFAULT_PIXEL_RATIO
 
     def __post_init__(self) -> None:
         if self.section is not None and self.full:
@@ -120,7 +123,7 @@ def build_screenshot_payload(request: ShotRequest) -> dict[str, object]:
     payload: dict[str, object] = {
         "command": "screenshot",
         "name": request.screen or _CURRENT_SCREEN,
-        "pixel_ratio": 1.0,
+        "pixel_ratio": request.pixel_ratio,
     }
     if request.full:
         payload["full"] = True

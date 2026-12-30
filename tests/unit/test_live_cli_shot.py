@@ -37,6 +37,12 @@ from screenshot_tool.live_session import (
             {"theme": "dark", "language": "pt_BR"},
             ShotRequest("home", "x.png", ShotTheme.DARK, language="pt_BR"),
         ),
+        (
+            {"language": "de", "pixel_ratio": 2.625},
+            ShotRequest("home", "x.png", language="de", pixel_ratio=2.625),
+        ),
+        ({"pixel_ratio": 2}, ShotRequest(None, "x.png", pixel_ratio=2.0)),
+        ({"pixel_ratio": 4}, ShotRequest(None, "x.png", pixel_ratio=4.0)),
         ({}, ShotRequest(None, "x.png")),
         ({"full": True, "theme": "light"}, ShotRequest(None, "x.png", ShotTheme.LIGHT, full=True)),
     ],
@@ -94,6 +100,10 @@ def test_shot_options_build_typed_request(options, expected):
         ({"language": 5}, "language must be a language code such as de or en-US"),
         ({"language": "german!"}, "language must be a language code such as de or en-US"),
         ({"language": "d"}, "language must be a language code such as de or en-US"),
+        *(
+            ({"pixel_ratio": value}, "pixel_ratio must be a number above 0 and at most 4")
+            for value in (0, -1, 4.5, "2", True, None, float("nan"), float("inf"), 10**400)
+        ),
     ],
 )
 def test_invalid_shot_options_return_errors(options, message):

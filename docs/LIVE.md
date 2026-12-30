@@ -109,7 +109,7 @@ The process reads one JSON object per line from stdin and writes exactly one JSO
 {"command":"stop","id":15}
 ```
 
-`start` launches the app and resets it. `screens` returns the connector's screen registry. `shot` navigates to the requested screen and saves its PNG to `out`. It accepts optional `theme` (`dark` or `light`), `section` (a non-empty key registered for that screen), `full` (`true` for a stitched full-length PNG), `record_id` (an integer id for the record the screen opens, such as a todo id; only for screens whose `screens` entry has `record_id`), `language` (a UI language code such as `de` or `en-US`, passed to the app's prepare callback on `navigate`), and `orientation` (`portrait` or `landscape`, Android only). Orientation is restored after each shot, and natural tablet orientation is handled automatically. For example:
+`start` launches the app and resets it. `screens` returns the connector's screen registry. `shot` navigates to the requested screen and saves its PNG to `out`. It accepts optional `theme` (`dark` or `light`), `section` (a non-empty key registered for that screen), `full` (`true` for a stitched full-length PNG), `record_id` (an integer id for the record the screen opens, such as a todo id; only for screens whose `screens` entry has `record_id`), `language` (a UI language code such as `de` or `en-US`, passed to the app's prepare callback on `navigate`), `orientation` (`portrait` or `landscape`, Android only), and `pixel_ratio` (a number above 0 and at most 4, default `1.0`). `pixel_ratio` sets the resolution of app renders: `1.0` saves logical pixels (412 px wide on a Pixel 9), `2.625` saves that phone's native 1080 px. The connector lowers the ratio of very long `full` captures to its image size limit. iOS Simulator and Android system-window shots always have the native display size. Orientation is restored after each shot, and natural tablet orientation is handled automatically. For example:
 
 `home` is Android-only: it sends Android's Home key to the selected emulator. Follow it with a current-state `shot` (without `screen`) to save the launcher as a full-device PNG:
 
@@ -124,6 +124,7 @@ The process reads one JSON object per line from stdin and writes exactly one JSO
 {"command":"shot","screen":"todo_detail","out":"output/todo-11551.png","record_id":11551}
 {"command":"shot","screen":"home","out":"output/home-de.png","language":"de"}
 {"command":"shot","screen":"browser","out":"output/browser-tablet-landscape.png","orientation":"landscape"}
+{"command":"shot","screen":"home","out":"output/home-sharp.png","pixel_ratio":2.625}
 ```
 
 Callers such as the Tickets Watcher can read the keys of `live.devices` to list available devices. Android orientation values are always `portrait` and `landscape`.

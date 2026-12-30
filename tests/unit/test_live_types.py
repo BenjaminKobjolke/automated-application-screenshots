@@ -54,6 +54,11 @@ def test_shot_orientation_enum_values():
             None,
             {"command": "screenshot", "name": "current", "pixel_ratio": 1.0},
         ),
+        (
+            ShotRequest("home", "home-sharp.png", pixel_ratio=2.625),
+            {"command": "navigate", "screen": "home"},
+            {"command": "screenshot", "name": "home", "pixel_ratio": 2.625},
+        ),
     ],
 )
 def test_builds_exact_navigation_and_screenshot_payloads(shot_request, navigation, screenshot):
